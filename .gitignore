@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+.env*
+*.dmg
+.DS_Store
+# Harvey browser profile (persistent Chrome context)
+Library/
+**/Application Support/Harvey/
+browser-profile/

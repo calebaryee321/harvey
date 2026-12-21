@@ -1,0 +1,24 @@
+{
+  "name": "harvey",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal macOS voice desktop agent with Grok Build, Chrome, and confirmation gates.",
+  "main": "out/src/main.js",
+  "scripts": {
+    "build": "tsc -p .",
+    "start": "npm run build && electron .",
+    "test": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\" && npm run build && node --test --test-timeout=20000 \"out/tests/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@cursor/sdk": "1.6.1",
+    "electron": "45.8.2",
+    "playwright-core": "1.66.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "typescript": "5.8.3"
+  }
+}

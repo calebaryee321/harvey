@@ -213,6 +213,34 @@ test('the text written before a tool call is reported as a progress update', asy
   assert.deepEqual(seen, ['text: Opening JW Library.', 'tool start', 'step: Running mcp…', 'text: It is playing.']);
 });
 
+test('a JW Library task gets app-only rules, and a failed app tool reports its error without launching Chrome', async () => {
+  const profile = join(tmpdir(), 'harvey-agent-app-only-' + Date.now());
+  const denied = 'Harvey can\'t control apps yet: turn on Electron in System Settings › Privacy & Security › Accessibility, then try again.';
+  const apps = new HarveyApps(async () => true, async () => JSON.stringify({ error: denied }));
+  const { sdk, seen } = fakeSdk(new FakeRun([ready, text('I can’t control JW Library yet.')], { status: 'finished' }));
+  const session = new HarveySession(
+    sdk,
+    { id: 'model-a' },
+    { confirm: async () => true },
+    new HarveyBrowser({ headless: true, userDataDir: profile, confirm: async () => true }),
+    apps
+  );
+
+  try {
+    await session.send('Find a video about anxiety in JW Library');
+    const appSnapshot = seen.options[0].local!.customTools!.app_snapshot;
+    await assert.rejects(() => Promise.resolve(appSnapshot.execute({ app: 'JW Library' }, {})), { message: denied });
+  } finally {
+    await session.dispose();
+  }
+
+  assert.match(seen.rulesDuringRun, /For a task in a Mac app \(one of those apps, or one opened with open_app\), use only the app tools and never open Harvey Chrome\./);
+  assert.match(seen.rulesDuringRun, /If an app tool fails, .* stop and tell the user why in plain words, including the error, and ask before using the website instead\./);
+  assert.doesNotMatch(seen.rulesDuringRun, /website in Harvey Chrome/);
+  // HarveyBrowser creates its profile folder right before launching Chrome.
+  assert.equal(existsSync(profile), false);
+});
+
 test('follow-up turns reuse one agent and send the current model each time', async () => {
   const { sdk, seen } = fakeSdk(new FakeRun([ready, text('ok')], { status: 'finished' }));
   const session = new HarveySession(

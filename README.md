@@ -117,10 +117,10 @@ Grok Build can work inside three apps: **JW Library**, **Music** and **Finder**.
 - **Privacy:** while Grok Build works in an app, that app's on-screen text (video titles, song names, Finder locations) goes to Grok Build, like web pages do.
 - **Limits:**
   - JW Library starts a video as soon as you press it, in a player with no readable controls, so Harvey pauses it with space and closes it with escape. Streaming takes a few seconds to start.
-  - JW Library's search button doesn't respond to Accessibility, so Harvey finds things through the tabs and categories (Library › Video › …) or on jw.org.
+  - JW Library's search button doesn't respond to Accessibility, so Harvey finds things through the tabs and categories (Library › Video › …).
   - Finder: Harvey switches sidebar locations (Downloads, Documents, …) and uses the toolbar, but never opens files or folders inside a window, so it can't launch an app or script from there.
   - Music: Harvey picks sidebar views, selects songs and uses the play controls. It doesn't buy or subscribe without your click.
-  - Only the front window, and only what is on the current Space. Controls without a label are listed, but the model is told not to guess. Apps that expose little to Accessibility can't be controlled. Harvey's instructions tell it to take the simplest route (Occam's razor): when a screen has no labels to tell items apart, or two or three tries get nowhere, it switches to the website (jw.org for JW Library) instead of exploring.
+  - Only the front window, and only what is on the current Space. Controls without a label are listed, but the model is told not to guess. Apps that expose little to Accessibility can't be controlled. Harvey's instructions tell it to take the simplest route (Occam's razor) and keep app tasks in the app: when an app tool fails, a screen has no labels to tell items apart, or two or three tries get nowhere, it tells you why and asks before using the website (jw.org for JW Library). Its Chrome window opens only for tasks that need a website.
   - Bringing an app to the front can switch Spaces away from a full-screen window.
 
 ## How it works

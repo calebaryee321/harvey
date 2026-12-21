@@ -167,6 +167,7 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
   assert.match(seen.rulesDuringRun, /You are Harvey/);
   assert.match(seen.rulesDuringRun, /Inside these Mac apps only: JW Library, Music, Finder/);
   assert.match(seen.rulesDuringRun, /run a terminal command with run_command\. Read-only commands .* run right away; anything else waits until the user allows it/);
+  assert.match(seen.rulesDuringRun, /Let Occam's razor guide every step: choose the simplest route that will most likely work, decide, and act/);
   assert.match(seen.rulesDuringRun, /open codex:\/\/threads\/new\?path=FOLDER&prompt=TASK/);
   assert.match(seen.rulesDuringRun, /nohup codex exec -C "FOLDER" "TASK" < \/dev\/null > \/tmp\/codex-task\.log 2>&1 &/);
   assert.equal(options.local!.enableAgentRetries, false);

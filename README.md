@@ -120,7 +120,7 @@ Grok Build can work inside three apps: **JW Library**, **Music** and **Finder**.
   - JW Library's search button doesn't respond to Accessibility, so Harvey finds things through the tabs and categories (Library › Video › …) or on jw.org.
   - Finder: Harvey switches sidebar locations (Downloads, Documents, …) and uses the toolbar, but never opens files or folders inside a window, so it can't launch an app or script from there.
   - Music: Harvey picks sidebar views, selects songs and uses the play controls. It doesn't buy or subscribe without your click.
-  - Only the front window, and only what is on the current Space. Controls without a label are listed, but the model is told not to guess. Apps that expose little to Accessibility can't be controlled; Grok Build then uses the website instead (jw.org for JW Library).
+  - Only the front window, and only what is on the current Space. Controls without a label are listed, but the model is told not to guess. Apps that expose little to Accessibility can't be controlled. Harvey's instructions tell it to take the simplest route (Occam's razor): when a screen has no labels to tell items apart, or two or three tries get nowhere, it switches to the website (jw.org for JW Library) instead of exploring.
   - Bringing an app to the front can switch Spaces away from a full-screen window.
 
 ## How it works
@@ -152,7 +152,7 @@ Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, X
 | `~/Library/Application Support/Harvey/harvey.sock` | The Siri socket, while Harvey runs |
 
 - **Sign-in:** Harvey uses your Grok Build account but signs in separately, through the SDK, with a one-time browser approval. It doesn't reuse the Grok Build app's session.
-- **Slow replies:** pick a **Fast** variant (for example **Grok 4.7 Low Fast**) rather than **Auto Intelligence**. Instant commands skip the model entirely, and everyday requests stay on-device.
+- **Slow replies:** pick a **Fast** variant (for example **Grok 4.7 Medium Fast** or **Low Fast**) rather than **Auto Intelligence**, which thinks for several seconds on every step; without a saved choice Harvey uses the first model in the list. Instant commands skip the model entirely, and everyday requests stay on-device.
 - **“On-device model” card at start (Apple Intelligence off):** Harvey uses Grok Build for everything. Turn on System Settings › Apple Intelligence & Siri, let the model finish downloading, then restart Harvey. If the card says the helper is missing or stopped, run `npm run build` and restart Harvey.
 - **Gmail or another Google site asks you to sign in:** Google may refuse sign-in inside an automated browser, so sign in once with plain Chrome on Harvey's profile. Quit Harvey first (or use **+** → **New chat**) so its Chrome window is closed, then run the command below, sign in, and quit that Chrome.
 

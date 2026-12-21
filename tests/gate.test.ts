@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isFinalAction,
+  isReadOnlyCommand,
   isRiskyCommand,
   isSensitiveField,
   needsClickConfirmation,
@@ -148,6 +149,80 @@ test('commands that change or delete things are risky', () => {
     'ls &> ~/log.txt'
   ]) {
     assert.equal(isRiskyCommand(command), true, command);
+  }
+});
+
+test('read-only commands Harvey ran in real chats run without asking', () => {
+  for (const command of [
+    'df -h /',
+    'pmset -g batt',
+    'top -l 1 | head -n 10',
+    'du -sh ~/* 2>/dev/null | sort -h | tail -5',
+    'ls /Applications /System/Applications ~/Applications 2>/dev/null | grep -i -E \'codex|openai\'; echo \'---\'; ls -d ~/*personal-agent* ~/Documents/*personal-agent* 2>/dev/null; echo \'---\'; mdfind -name \'personal-agent\' 2>/dev/null | head -30',
+    'echo \'=== plist urls ===\'; /usr/libexec/PlistBuddy -c \'Print :CFBundleURLTypes\' "/Applications/ChatGPT.app/Contents/Info.plist" 2>/dev/null | head -80; find "/Applications/ChatGPT.app" -maxdepth 4 -type f -perm +111 -name \'*codex*\' -o -name \'Codex\' 2>/dev/null | head -30',
+    'ls -d ~/Library/Application\\ Support/*[Cc]odex* ~/.codex 2>/dev/null; ls ~/Library/Application\\ Support | grep -i -E \'openai|chatgpt|codex\'',
+    'defaults read "/Applications/ChatGPT.app/Contents/Info" CFBundleName 2>/dev/null; grep -n \'personal-agent\' ~/.codex/config.toml || echo \'not in config\'',
+    'sed -n \'1,122p\' "/Users/me/personal-agent/core/AgentContract.kt"',
+    'rg -a -o ".{0,120}searchParams.set\\(\\"(cwd|path|folder).{0,80}" "/Applications/ChatGPT.app/Contents/Resources/app.asar" | head -40',
+    'rg -a -o "codex://[A-Za-z0-9_./?=&%{}:-]{0,60}" "/Applications/ChatGPT.app/Contents/Resources/app.asar" | sort | uniq | head -50',
+    'diskutil info / 2>&1'
+  ]) {
+    assert.equal(isReadOnlyCommand(command), true, command);
+  }
+});
+
+test('anything that could write, run another program or read credentials still asks', () => {
+  for (const command of [
+    '',
+    '"/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex" app --help',
+    'CODEX=/Applications/codex; "$CODEX" exec --help',
+    'open "codex://threads/new?path=x"',
+    'python3 -c \'print(1)\'',
+    'osascript -e \'beep\'',
+    'curl https://example.com',
+    './ls',
+    '/tmp/ls',
+    'FOO=1 ls',
+    'ls2>&1',
+    'rm -rf ~/x',
+    'ls; rm x',
+    'ls && rm x',
+    'ls | xargs rm',
+    'ls & rm x',
+    'echo hi > ~/notes.txt',
+    'ls >> ~/log.txt',
+    'ls &> ~/log.txt',
+    'ls >&file',
+    'ls >&2file',
+    'ls $(pwd)',
+    'ls `pwd`',
+    'echo ${(e)X}',
+    'cat =(rm x)',
+    'ls *(e:\'rm x\':)',
+    'find . {-delete,}',
+    '(ls)',
+    'ls \'unclosed',
+    'find . -name \'*.dmg\' -delete',
+    'find . -exec rm {} \\;',
+    'sed -i \'\' \'s/a/b/\' f',
+    'sed \'s/a/b/w out\' f',
+    'sed -n \'w out\' f',
+    'sort -o out in',
+    'sort -ro out in',
+    'sort --compress-program=sh in',
+    'uniq in out',
+    'rg --pre sh pattern',
+    'defaults write com.apple.dock autohide -bool true',
+    'diskutil eraseDisk APFS Empty disk4',
+    'pmset sleepnow',
+    '/usr/libexec/PlistBuddy -c \'Set :X 1\' f.plist',
+    'cat ~/.ssh/id_ed25519',
+    'cat ~/.codex/auth.json',
+    'cat project/.env',
+    'ls ~/Library/Keychains',
+    'grep -r token .'
+  ]) {
+    assert.equal(isReadOnlyCommand(command), false, command);
   }
 });
 

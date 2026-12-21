@@ -38,7 +38,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 | `play the first video in the Videos section of JW Library`, `pause it` | Grok Build reads and presses inside JW Library, Music or Finder (see [Mac apps](#mac-apps)). |
 | **“Hey Siri, Harvey”** | Siri dictates on-device and hands the text to Harvey. Harvey must already be running. |
 | **Confirm** / **Cancel** | Shown before any buy, pay, send, delete, move to Trash, submit, book, transfer, donate, free trial, or unsubscribe click. The card shows the target: a picture of the element (also outlined in Harvey's Chrome window), the site and page title, and who an email goes to (“Send this email to abcdxx@example.com?”); in JW Library, Music and Finder, the app, window and control. Nothing happens until you confirm (see [Voice](#voice) for spoken answers). |
-| `How much storage do I have left?` | Grok Build picks a terminal command such as `df -h /` and shows it in full with **Allow** / **Deny**. It runs only after you click **Allow**; Harvey then answers in plain words. |
+| `How much storage do I have left?` | Grok Build runs a read-only terminal command such as `df -h /` right away and answers in plain words. Commands that could change something show in full with **Allow** / **Deny** first (see [Terminal commands](#terminal-commands)). |
 | Follow-ups | Harvey remembers the chat, so “a bit louder” works. **+** → **New chat** starts fresh. |
 | **+** → **Conversation** | After each spoken reply, Harvey listens again for about 8 seconds so you can follow up hands-free. |
 | **Stop** | The send button turns into Stop while Harvey works (also in the **+** menu). |
@@ -51,7 +51,8 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 - Open a macOS app by name; set, mute, or unmute the system volume
 - Read and act inside JW Library, Music and Finder: press buttons, tabs and list rows, type into search fields, and pause or resume a video (see [Mac apps](#mac-apps))
 - Run simple commands instantly, without a model turn: “set volume to 30”, “mute”, “unmute”, “open Safari” (installed apps only; anything else goes to the model)
-- Run terminal commands to answer questions about your Mac (“How much storage do I have left?”), but only after you click **Allow** for that exact command (see [Terminal commands](#terminal-commands))
+- Run terminal commands to answer questions about your Mac (“How much storage do I have left?”): read-only ones right away, anything else only after you click **Allow** (see [Terminal commands](#terminal-commands))
+- Open a project in Codex, put a task in Codex with your prompt filled in, or run a Codex task in the background
 - Answer everyday requests and small talk with Apple's on-device model, and hand searches, lookups and web tasks to Grok Build
 - Listen through the mic and answer out loud, including hands-free follow-ups in **Conversation** mode
 - Show each request as a card with its latest step; click a card for the full steps and reply
@@ -62,7 +63,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 
 - Type into password, card number, CVV, passcode, or SSN fields
 - Click or press a final action (buy, place order, pay, send, delete, move to Trash, submit, book, transfer, donate, free trial, unsubscribe, …) without your confirmation. A spoken “yes” counts only for send, delete, remove, or unsubscribe buttons with no money words, currency symbols, or digits; everything else needs a click on **Confirm** (see [Voice](#voice)).
-- Run a terminal command you haven't allowed: **Deny**, Stop, or no answer within 2 minutes means it doesn't run. `sudo` is refused outright; Harvey tells you to run it yourself.
+- Run a terminal command that could change something, or that touches passwords or keys, without your **Allow**: **Deny**, Stop, or no answer within 2 minutes means it doesn't run. `sudo` is refused outright; Harvey tells you to run it yourself.
 - See your screen outside its Chrome window and the three allowed apps
 - Log in or pay for you
 - Use the SDK's built-in shell or file tools (`tools: ['mcp']` exposes only Harvey's eleven tools)
@@ -96,10 +97,14 @@ Voice setup:
 
 Grok Build can run a terminal command with `run_command` to check things such as free storage, battery or the macOS version.
 
-- **Permission:** every command shows a card, “Harvey wants to run a terminal command”, with the reason and the exact command in full, plus **Allow** and **Deny**. Commands that can change or delete things (`rm`, `mv`, `cp`, `chmod`, `kill`, `dd`, `diskutil erase…`, `curl … | sh`, `>` into a file, …) also get a red warning; `isRiskyCommand` in `src/gate.ts` decides. A spoken “yes” never allows a command; “no” or “cancel” denies it.
+- **Read-only commands run right away** and show in the request's card: `ls`, `find`, `du`, `df`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `sed -n '1,20p'`, `sort`, `mdfind`, `defaults read`, `PlistBuddy -c Print`, `sw_vers`, `pmset -g`, `diskutil list`/`info`, `top`, `ps` and a few more. Every part of the command (split at `|`, `;`, `&&`) must be one of them, called by name, with no `$(…)`, backticks, `${…}`, braces, parentheses, `>` into a file, `find -delete`/`-exec`, `sed -i` or `sort -o`. `isReadOnlyCommand` in `src/gate.ts` decides.
+- **Everything else asks first:** a card, “Harvey wants to run a terminal command”, shows the reason and the exact command in full, plus **Allow** and **Deny**. Commands that can change or delete things (`rm`, `mv`, `cp`, `chmod`, `kill`, `dd`, `diskutil erase…`, `curl … | sh`, `>` into a file, …) get a red warning (`isRiskyCommand`). A spoken “yes” never allows a command; “no” or “cancel” denies it.
+- **Allow all commands in this chat:** a button on the card. After it, commands run without asking until **New chat** or quit, except risky ones and any that mention passwords, keys or tokens (`~/.ssh`, `.env`, Keychains, `auth.json`, cookies, “token”, …), which always ask. Read-only commands that mention those also ask.
+- **One card at a time:** when Grok Build asks for several things at once, the cards queue.
 - **Running:** `/bin/zsh -c` in your home folder, with no input, a 60-second limit and 1 MB of output. Stop kills the command, including pipelines. The card shows the command and its output; Grok Build gets the exit code and the first 8,000 characters.
 - **Refused:** `sudo`, because it needs your password in a real terminal.
 - **Routing:** requests that mention Terminal, the command line, a shell or running a command skip the on-device model, which would otherwise just open Terminal.
+- **Codex:** Harvey's instructions include `codex app FOLDER` (opens a project), the `codex://threads/new?path=…&prompt=…` link (puts a task in the Codex app with the prompt filled in), and, when you ask it to run a task, `nohup codex exec -C FOLDER "TASK" … > /tmp/codex-task.log 2>&1 &` in the background, so it outlasts the 60-second limit. That last one writes a file, so it always asks, with the red warning. Harvey never passes Codex's `--dangerously-bypass-approvals-and-sandbox`.
 
 ## Mac apps
 
@@ -125,9 +130,9 @@ Grok Build can work inside three apps: **JW Library**, **Music** and **Finder**.
   2. **On-device model:** Apple's Foundation Models through `out/harvey-brain` (built from `native/brain.swift`), started at launch and prewarmed at launch, on New chat and when listening starts. It gets `open_app`, `set_volume`, `browser_open` (bare domains get `https://`) and `hand_off`; the tools still run in Harvey's code. It keeps the last six exchanges, including instant commands, and forgets them on New chat.
   3. **Grok Build:** gets the original request, once, in the same card, when the on-device model calls `hand_off` (searches, lookups such as weather, reading, clicking or typing on pages or in apps, multi-step tasks, anything it's unsure of), errors, takes over 8 seconds, fills its 4K context, answers with a refusal, or isn't available. If an on-device action already ran, Harvey reports it instead of repeating it, unless the reply claims work no local tool can do (sent, composed, ordered, played, …). A reply that claims an action without any tool call also goes to Grok Build. Requests to play, pause, resume, watch or listen skip the on-device model, which would otherwise open an app or change the volume instead.
 - **Grok Build brain:** one agent per chat through `@cursor/sdk`, in a throwaway temp folder. Harvey's instructions are written there as `AGENTS.md` (loaded with `settingSources: ['project']`), because the SDK's `systemPrompt` option is gated per account.
-- **Hands:** eleven custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `app_snapshot`, `app_press`, `app_type`, `app_key`, `open_app`, `set_volume` and `run_command`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell. `run_command` is the only tool that uses a shell, and only for a command you allowed (see [Terminal commands](#terminal-commands)).
+- **Hands:** eleven custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `app_snapshot`, `app_press`, `app_type`, `app_key`, `open_app`, `set_volume` and `run_command`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell. `run_command` is the only tool that uses a shell: read-only commands, or ones you allowed (see [Terminal commands](#terminal-commands)).
 - **App control:** each `app_*` call runs `out/harvey-apps` (built from `native/apps.swift`) once, with one JSON request as its argument and one JSON reply. A ref is the element's child-index path from the app's focused window; `src/apps.ts` keeps the path, role and label from the last snapshot, and the helper walks the path again and compares them (and the window title) before acting. The helper checks the app's bundle identifier against its own list (`org.jw.jwlibrary`, `com.apple.Music`, `com.apple.finder`). Tables report only their visible rows, and snapshots stop at 100 controls and 3,000 characters of text.
-- **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts` and `src/apps.ts` ask before acting. The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
+- **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts`, `src/apps.ts` and `src/terminal.ts` ask before acting, one card at a time (`oneAtATime` queues parallel requests). The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
 - **Confirm card:** on web pages Harvey scrolls the element into view, outlines it in amber (removed after your answer or on Stop), and takes a PNG of it with a little margin (at most 480×200). It reads the surrounding dialog or form: recipients from Gmail-style chips (`email` and `data-hovercard-id` attributes) and To, Cc and Bcc fields, and up to 200 characters of visible text, which never includes field values; sensitive fields are skipped and numbers of six or more digits show as •••. For app presses there is no picture: the card names the app, window, control role and label.
 - **Instant commands:** `src/quick.ts` matches volume, mute, unmute and open-app phrases and runs them directly. An app counts as installed if it's in `/Applications`, `/System/Applications`, `/System/Applications/Utilities` or `~/Applications`.
 - **On-device helper:** one long-running process speaking JSON lines on stdin/stdout. Tool calls come back to Harvey, and tool errors return to the model as text. If the helper is missing or stops, Harvey uses Grok Build, shows the fix once, and restarts the helper on the next request.
@@ -196,7 +201,7 @@ out/harvey-apps '{"command":"snapshot","app":"Music"}'
 ```text
 src/main.ts          Window, Option+H/Option+J/Option+Escape, Siri socket, voice state, IPC, settings
 src/agent.ts         Grok Build session, model list, Harvey's eleven tools
-src/terminal.ts      run_command: Allow/Deny, zsh in its own process group, timeout, output cap
+src/terminal.ts      run_command: read-only runs, Allow/Allow all/Deny, zsh in its own process group, timeout, output cap
 src/browser.ts       Playwright Chrome profile: open, snapshot, click, type; Confirm card target and outline
 src/apps.ts          JW Library, Music and Finder through the app helper: snapshot refs, press, type, key
 src/gate.ts          Final-action, sensitive-field, voice-approval and risky-command rules (pure)

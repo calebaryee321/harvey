@@ -12,6 +12,7 @@ const confirmCommand = document.getElementById('confirm-command');
 const confirmWarning = document.getElementById('confirm-warning');
 const confirmYes = document.getElementById('confirm-yes');
 const confirmNo = document.getElementById('confirm-no');
+const confirmAll = document.getElementById('confirm-all');
 const confirmImage = document.getElementById('confirm-image');
 const confirmPlace = document.getElementById('confirm-place');
 const confirmContext = document.getElementById('confirm-context');
@@ -181,7 +182,13 @@ function renderConfirm(request) {
   setText(confirmHeading, command ? 'Harvey wants to run a terminal command' : 'Confirm');
   setText(confirmText, message);
   setDetail(confirmCommand, command ? command.text : '');
-  confirmWarning.hidden = !(command && command.risky);
+  // Risky and credential commands ask even after "Allow all", so they don't offer it.
+  const warning = !command ? ''
+    : command.risky ? 'This command can change or delete things on your Mac.'
+    : command.credentials ? 'This command may read passwords or keys, so Harvey always asks.'
+    : '';
+  setDetail(confirmWarning, warning);
+  confirmAll.hidden = !command || !!warning;
   setText(confirmYes, command ? 'Allow' : 'Confirm');
   setText(confirmNo, command ? 'Deny' : 'Cancel');
   setDetail(confirmPlace, place);
@@ -308,6 +315,7 @@ micEl.addEventListener('click', () => harvey.listen());
 confirmImage.addEventListener('load', () => { stackEl.scrollTop = stackEl.scrollHeight; });
 confirmYes.addEventListener('click', () => harvey.confirm(true));
 confirmNo.addEventListener('click', () => harvey.confirm(false));
+confirmAll.addEventListener('click', () => harvey.confirm('all'));
 
 window.addEventListener('harvey-focus-input', () => {
   inputEl.focus();

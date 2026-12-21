@@ -21,12 +21,22 @@ export interface ConfirmRequest {
   /** PNG data URL of the outlined element. */
   readonly image?: string;
   /** run_command only: the exact command, shown in full with Allow and Deny. `message` is the reason. */
-  readonly command?: { readonly text: string; readonly risky: boolean };
+  readonly command?: { readonly text: string; readonly risky: boolean; readonly credentials: boolean };
   /** An unanswered request counts as declined after this many milliseconds. */
   readonly timeoutMs?: number;
 }
 
 export type ConfirmFn = (request: ConfirmRequest) => Promise<boolean>;
+
+/** Queues confirmations, so tool calls made in parallel get one card at a time. */
+export function oneAtATime(confirm: ConfirmFn): ConfirmFn {
+  let previous: Promise<unknown> = Promise.resolve();
+  return request => {
+    const answer = previous.then(() => confirm(request));
+    previous = answer.catch(() => undefined);
+    return answer;
+  };
+}
 
 export interface BrowserOptions {
   readonly userDataDir?: string;

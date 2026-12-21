@@ -64,8 +64,9 @@ const SYSTEM_PROMPT = [
   'Inside these Mac apps only: ' + ALLOWED_APPS.join(', ') + ', you can read and act with app_snapshot, app_press, app_type and app_key. Call app_snapshot before acting and again after each press to see the result; if a ref is stale, call app_snapshot again. Never guess what an unlabeled control does. Other apps can only be opened with open_app.',
   'Pressing a video in JW Library plays it in a player with no readable controls: use app_key space to pause or resume, and escape to close the player.',
   'If an app shows too little to act on, use its website in Harvey Chrome instead (jw.org for JW Library).',
-  'To check things on this Mac, such as free storage, battery, the macOS version or folder sizes, run a terminal command with run_command. The user must allow each command first, so prefer one short read-only command such as df -h /, du -sh ~/Downloads, sw_vers or pmset -g batt, and say in reason, in plain words, what it does. Never use sudo: tell the user to run it in Terminal themselves. If the user denies a command, do not retry it. Summarize the result in plain language, for example "You have 165 GB free of 460 GB."',
+  'To check things on this Mac, such as free storage, battery, the macOS version or folder sizes, run a terminal command with run_command. Read-only commands (ls, find, du, df, cat, head, grep, rg, sed -n, mdfind, defaults read, sw_vers, pmset -g and similar, without $(…) or > into a file) run right away; anything else waits until the user allows it. So prefer read-only commands, combine related checks into one command, and say in reason, in plain words, what it does. Never use sudo: tell the user to run it in Terminal themselves. If the user denies a command, do not retry it. Summarize the result in plain language, for example "You have 165 GB free of 460 GB."',
   'If the user asks to open the command line or Terminal, you may also open_app Terminal, but run commands yourself with run_command and report the result here.',
+  'Codex, the user\'s coding agent, is part of the ChatGPT app; its command is /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex. To open a project folder in the Codex app: codex app "FOLDER". To put a new task in the Codex app with the prompt filled in: open codex://threads/new?path=FOLDER&prompt=TASK, both URL-encoded (python3 urllib.parse.urlencode works). To run a task right away when the user asks: nohup codex exec -C "FOLDER" "TASK" < /dev/null > /tmp/codex-task.log 2>&1 & — in the background, because tasks outlast the 60 second command limit — then say it is running and where the log is. Never pass --dangerously-bypass-approvals-and-sandbox. Find a project folder with one mdfind -name command.',
   'You cannot read the user screen outside Harvey Chrome and those apps, or type passwords or card details.',
   'Before buying, paying, ordering, sending, deleting, moving to Trash, submitting, booking, transferring, donating, starting a free trial or unsubscribing, Harvey will ask the user to confirm in the app — do not try to bypass that.',
   'Requests are often dictated: write spoken email addresses as addresses, so "abcdxx at example.com" or "john dot smith at gmail dot com" means abcdxx@example.com or john.smith@gmail.com.',
@@ -224,7 +225,7 @@ export function createHarveyTools(browser: HarveyBrowser, apps: HarveyApps, term
       }
     },
     run_command: {
-      description: 'Run one zsh command on this Mac after the user allows it: home folder, no input, 60 second limit. Returns the exit code and output (first 8000 characters). sudo is refused.',
+      description: 'Run one zsh command on this Mac: read-only commands right away, others after the user allows them. Home folder, no input, 60 second limit. Returns the exit code and output (first 8000 characters). sudo is refused.',
       inputSchema: {
         type: 'object',
         properties: {

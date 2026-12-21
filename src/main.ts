@@ -16,7 +16,7 @@ import {
 } from './agent';
 import { HarveyApps } from './apps';
 import { LocalBrain, type LocalOutcome, type RunTool } from './brain';
-import { HarveyBrowser, type ConfirmRequest } from './browser';
+import { HarveyBrowser, oneAtATime, type ConfirmRequest } from './browser';
 import { LocalListener, isStopCommand, parseConfirmReply } from './listen';
 import { parseQuickCommand, runQuickCommand } from './quick';
 import { LocalSpeech, spokenReply } from './speech';
@@ -73,6 +73,7 @@ let heard = '';
 let voiceTurn = false;
 const speech = new LocalSpeech();
 const listener = new LocalListener();
+const askConfirm = oneAtATime(showConfirm);
 // One Chrome window for both brains.
 const browser = new HarveyBrowser({ confirm: askConfirm });
 const apps = new HarveyApps(askConfirm);
@@ -193,13 +194,10 @@ function startListening(): void {
   });
 }
 
-function askConfirm(request: ConfirmRequest): Promise<boolean> {
-  // A tool still preparing its question when Stop came must not ask afterwards.
+/** Only through `askConfirm`, which queues requests, so no card is on screen when this runs. */
+function showConfirm(request: ConfirmRequest): Promise<boolean> {
+  // A tool still preparing its question, or queued behind another card, when Stop came must not ask afterwards.
   if (!busy) return Promise.resolve(false);
-  if (confirmResolver) {
-    confirmResolver(false);
-    confirmResolver = undefined;
-  }
   // Words spoken before the question must not answer it.
   stopListening();
   pendingConfirm = request;
@@ -461,6 +459,7 @@ function wireIpc(): void {
     speech.stop();
     stopListening();
     brain.reset();
+    terminal.newChat();
     void (async () => {
       await session?.newChat();
       await browser.close();
@@ -500,9 +499,14 @@ function wireIpc(): void {
     publish();
   });
   ipcMain.on('harvey:listen', toggleListening);
-  ipcMain.on('harvey:confirm', (_event, accepted: unknown) => {
+  ipcMain.on('harvey:confirm', (_event, answer: unknown) => {
     if (!confirmResolver) return;
-    confirmResolver(accepted === true);
+    if (answer === 'all') {
+      if (!pendingConfirm?.command) return;
+      terminal.allowAllInChat();
+      push('step', 'Commands allowed for the rest of this chat. Risky ones, and ones touching passwords or keys, still ask.');
+    }
+    confirmResolver(answer === true || answer === 'all');
   });
   ipcMain.on('harvey:hide', () => app.hide());
 }

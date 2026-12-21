@@ -335,6 +335,20 @@ button { cursor: default; }
   font-weight: 600;
 }
 
+.confirm-all {
+  width: 100%;
+  height: 32px;
+  margin-top: 8px;
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirm-all:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+
 #confirm-yes {
   border-color: transparent;
   background: var(--amber);

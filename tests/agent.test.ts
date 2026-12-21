@@ -166,7 +166,9 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
   assert.deepEqual(options.local!.settingSources, ['project']);
   assert.match(seen.rulesDuringRun, /You are Harvey/);
   assert.match(seen.rulesDuringRun, /Inside these Mac apps only: JW Library, Music, Finder/);
-  assert.match(seen.rulesDuringRun, /run a terminal command with run_command\. The user must allow each command first/);
+  assert.match(seen.rulesDuringRun, /run a terminal command with run_command\. Read-only commands .* run right away; anything else waits until the user allows it/);
+  assert.match(seen.rulesDuringRun, /open codex:\/\/threads\/new\?path=FOLDER&prompt=TASK/);
+  assert.match(seen.rulesDuringRun, /nohup codex exec -C "FOLDER" "TASK" < \/dev\/null > \/tmp\/codex-task\.log 2>&1 &/);
   assert.equal(options.local!.enableAgentRetries, false);
   assert.ok(options.local!.customTools);
   assert.deepEqual(Object.keys(options.local!.customTools!).sort(), [
@@ -286,8 +288,8 @@ test('run_command passes the command and reason to the permission check', async 
     return false;
   });
   const tools = createHarveyTools(browser, new HarveyApps(async () => true), terminal);
-  assert.equal(await tools.run_command.execute({ command: 'df -h /', reason: 'Check free storage' }, {}), 'The user denied this command.');
-  assert.deepEqual(prompts, ['Check free storage: df -h /']);
+  assert.equal(await tools.run_command.execute({ command: 'open -a Terminal', reason: 'Open Terminal' }, {}), 'The user denied this command.');
+  assert.deepEqual(prompts, ['Open Terminal: open -a Terminal']);
   await assert.rejects(() => Promise.resolve(tools.run_command.execute({ command: 'df -h /' }, {})), /reason must be a non-empty string/);
 });
 

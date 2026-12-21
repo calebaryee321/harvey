@@ -26,8 +26,8 @@ test('a denied command never runs', async () => {
     assert.equal(existsSync(marker), false);
     assert.equal(existsSync(dir), true);
     assert.deepEqual(prompts.map(prompt => prompt.command), [
-      { text: 'touch ' + marker, risky: false },
-      { text: 'rm -rf ' + dir, risky: true }
+      { text: 'touch ' + marker, risky: false, credentials: false },
+      { text: 'rm -rf ' + dir, risky: true, credentials: false }
     ]);
     assert.deepEqual(reports, []);
   } finally {
@@ -37,16 +37,46 @@ test('a denied command never runs', async () => {
 
 test('an allowed command runs once, after the user sees the exact text and reason', async () => {
   const { terminal, prompts, reports } = setup();
-  const result = await terminal.run('echo hello', 'Say hello');
+  const result = await terminal.run('/bin/echo hello', 'Say hello');
   assert.equal(result, 'Exit code: 0\nstdout:\nhello');
   assert.deepEqual(prompts, [{
     message: 'Say hello',
     voiceApproval: false,
-    command: { text: 'echo hello', risky: false },
+    command: { text: '/bin/echo hello', risky: false, credentials: false },
     timeoutMs: PERMISSION_TIMEOUT_MS
   }]);
   assert.equal(PERMISSION_TIMEOUT_MS, 120_000);
-  assert.deepEqual(reports, ['$ echo hello', result]);
+  assert.deepEqual(reports, ['$ /bin/echo hello', result]);
+});
+
+test('read-only commands run without asking and still show on the card', async () => {
+  const { terminal, prompts, reports } = setup(false);
+  const result = await terminal.run('echo hello | tr a-z A-Z', 'Say hello');
+  assert.equal(result, 'Exit code: 0\nstdout:\nHELLO');
+  assert.deepEqual(prompts, []);
+  assert.deepEqual(reports, ['$ echo hello | tr a-z A-Z', result]);
+});
+
+test('Allow all skips the card until New chat; risky and credential commands still ask', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harvey-terminal-'));
+  try {
+    const { terminal, prompts } = setup(false);
+    terminal.allowAllInChat();
+    assert.equal(await terminal.run('/bin/echo hi', 'Greet'), 'Exit code: 0\nstdout:\nhi');
+    assert.equal(await terminal.run('rm -rf ' + dir, 'Delete the folder'), DENIED);
+    assert.equal(await terminal.run('/bin/echo ~/.ssh/config', 'Show a key path'), DENIED);
+    assert.match(await terminal.run('sudo ls', 'List as root'), /^Not run: Harvey never runs sudo/);
+    terminal.newChat();
+    assert.equal(await terminal.run('/bin/echo hi', 'Greet'), DENIED);
+    assert.equal(existsSync(dir), true);
+    assert.deepEqual(prompts.map(prompt => prompt.command), [
+      { text: 'rm -rf ' + dir, risky: true, credentials: false },
+      { text: '/bin/echo ~/.ssh/config', risky: false, credentials: true },
+      { text: '/bin/echo hi', risky: false, credentials: false }
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('commands start in the home folder and report the exit code and stderr', async () => {

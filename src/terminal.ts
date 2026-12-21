@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import type { ConfirmFn } from './browser';
-import { isRiskyCommand } from './gate';
+import { isReadOnlyCommand, isRiskyCommand, touchesCredentials } from './gate';
 
 /** No answer within 2 minutes counts as Deny. */
 export const PERMISSION_TIMEOUT_MS = 120_000;
@@ -33,10 +33,12 @@ function formatResult(ended: string, stdout: string, stderr: string): string {
   return text.slice(0, OUTPUT_LIMIT) + '\n[Output truncated: showing the first ' + OUTPUT_LIMIT + ' of ' + text.length + ' characters.]';
 }
 
-/** run_command: one zsh command at a time, only after the user allows that exact text. */
+/** run_command: read-only commands run right away; anything else only after the user allows that exact text. */
 export class HarveyTerminal {
   /** Ends a running command, with the reason given to the model. */
   private readonly running = new Set<(why: string) => void>();
+  /** "Allow all commands in this chat": risky and credential commands still ask. */
+  private allowAll = false;
 
   constructor(
     private readonly confirm: ConfirmFn,
@@ -49,17 +51,29 @@ export class HarveyTerminal {
     if (SUDO.test(command)) {
       return 'Not run: Harvey never runs sudo, because it needs the user\'s password in a real terminal. Tell the user to run it in Terminal themselves: ' + command;
     }
-    const allowed = await this.confirm({
-      message: reason,
-      voiceApproval: false,
-      command: { text: command, risky: isRiskyCommand(command) },
-      timeoutMs: PERMISSION_TIMEOUT_MS
-    });
-    if (!allowed) return DENIED;
+    const risky = isRiskyCommand(command);
+    const credentials = touchesCredentials(command);
+    if (!isReadOnlyCommand(command) && !(this.allowAll && !risky && !credentials)) {
+      const allowed = await this.confirm({
+        message: reason,
+        voiceApproval: false,
+        command: { text: command, risky, credentials },
+        timeoutMs: PERMISSION_TIMEOUT_MS
+      });
+      if (!allowed) return DENIED;
+    }
     this.report('$ ' + command);
     const result = await this.exec(command);
     this.report(result);
     return result;
+  }
+
+  allowAllInChat(): void {
+    this.allowAll = true;
+  }
+
+  newChat(): void {
+    this.allowAll = false;
   }
 
   /** Ends every running command, including pipelines and background jobs it started. */

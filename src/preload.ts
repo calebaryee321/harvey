@@ -10,7 +10,8 @@ export interface HarveyApi {
   setSpeak(enabled: boolean): void;
   setConversation(enabled: boolean): void;
   listen(): void;
-  confirm(accepted: boolean): void;
+  /** 'all': allow this command and later ones in this chat. */
+  confirm(answer: boolean | 'all'): void;
   hide(): void;
   onState(handler: (state: unknown) => void): () => void;
 }
@@ -25,7 +26,7 @@ const api: HarveyApi = {
   setSpeak: enabled => ipcRenderer.send('harvey:set-speak', enabled),
   setConversation: enabled => ipcRenderer.send('harvey:set-conversation', enabled),
   listen: () => ipcRenderer.send('harvey:listen'),
-  confirm: accepted => ipcRenderer.send('harvey:confirm', accepted),
+  confirm: answer => ipcRenderer.send('harvey:confirm', answer),
   hide: () => ipcRenderer.send('harvey:hide'),
   onState: handler => {
     const listener = (_event: Electron.IpcRendererEvent, state: unknown) => handler(state);

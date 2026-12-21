@@ -8,10 +8,30 @@ import type { Page } from 'playwright-core';
 import {
   HarveyBrowser,
   clickQuestion,
+  oneAtATime,
   summarizeTarget,
   type ConfirmRequest,
   type TargetFacts
 } from '../src/browser';
+
+test('confirmations asked in parallel show one at a time and each gets its own answer', async () => {
+  const shown: string[] = [];
+  const answers: ((accepted: boolean) => void)[] = [];
+  const ask = oneAtATime(request => {
+    shown.push(request.message);
+    return new Promise(resolve => answers.push(resolve));
+  });
+  const first = ask({ message: 'first', voiceApproval: false });
+  const second = ask({ message: 'second', voiceApproval: false });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(shown, ['first']);
+  answers[0](true);
+  assert.equal(await first, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(shown, ['first', 'second']);
+  answers[1](false);
+  assert.equal(await second, false);
+});
 
 async function serveFixtures(): Promise<{ base: string; close: () => Promise<void> }> {
   const root = join(process.cwd(), 'tests', 'fixtures');

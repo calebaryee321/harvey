@@ -18,6 +18,78 @@ const RISKY_COMMAND =
 /** Redirection into a file (`>`, `>>`, `&>`, `>|`), but not `2>&1` or `> /dev/null`. */
 const WRITES_FILE = /(?<!>)>>?\|?(?![>&]|\s*\/dev\/null\b)/;
 
+/** Paths and words that point at passwords, keys or tokens. */
+const CREDENTIALS =
+  /\.(?:ssh|aws|gnupg|kube|docker|netrc|npmrc|pypirc|git-credentials)\b|(?:^|[\s/'"])\.env\b|keychain|auth\.json|credential|id_(?:rsa|dsa|ecdsa|ed25519)|\.(?:pem|p12|key)\b|cookies|login data|application\\? support\/harvey|token|secret|passw/i;
+
+/** Programs that only read. `readOnlyCall` checks the arguments that make some of them write or run other programs. */
+const READ_ONLY_PROGRAMS = new Set([
+  'basename', 'cat', 'cd', 'column', 'cut', 'defaults', 'df', 'dirname', 'diskutil', 'du', 'echo', 'find', 'grep', 'head',
+  'id', 'ls', 'lsof', 'mdfind', 'mdls', 'pmset', 'printf', 'ps', 'pwd', 'readlink', 'realpath', 'rg', 'sed', 'sort', 'stat',
+  'strings', 'sw_vers', 'system_profiler', 'tail', 'top', 'tr', 'uname', 'uniq', 'uptime', 'vm_stat', 'wc', 'which', 'whoami',
+  '/usr/libexec/PlistBuddy'
+]);
+
+/** Redirections that write no file: into /dev/null, or one output into another (`2>&1`). Digits count only at a word start. */
+const HARMLESS_REDIRECT =
+  /(?:(?<=^|[\s;|&])\d+|&)?>>?[ \t]*\/dev\/null(?=[\s;|&]|$)|(?:(?<=^|[\s;|&])\d+)?>&(?:\d+|-)(?=[\s;|&]|$)/g;
+
+/**
+ * Splits a command at `|`, `;`, `&` and newlines into calls of unquoted words. Null when zsh could run or write
+ * something the words don't show: substitutions, `${…}`, `=(…)`, glob qualifiers, braces, grouping, `>` into a file.
+ */
+function simpleCalls(command: string): string[][] | null {
+  if (/`|\$\(|\$\{|[<>=]\(/.test(command)) return null;
+  const calls: string[][] = [[]];
+  let word: string | null = null;
+  let quote = '';
+  const add = (text: string) => { word = (word ?? '') + text; };
+  const endWord = () => {
+    if (word !== null) calls[calls.length - 1].push(word);
+    word = null;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      if (c === quote) quote = '';
+      else add(c === '\\' && quote === '"' && /[$`"\\\n]/.test(command[i + 1] ?? '') ? command[++i] : c);
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      add('');
+    } else if (c === '\\') {
+      add(command[++i] ?? '');
+    } else if (/[>(){}]/.test(c)) {
+      return null;
+    } else if (/[|;&\n]/.test(c)) {
+      endWord();
+      calls.push([]);
+    } else if (/[\s<]/.test(c)) {
+      endWord();
+    } else {
+      add(c);
+    }
+  }
+  if (quote) return null;
+  endWord();
+  return calls.filter(words => words.length > 0);
+}
+
+function readOnlyCall([program, ...args]: string[]): boolean {
+  if (!READ_ONLY_PROGRAMS.has(program)) return false;
+  switch (program) {
+    case 'find': return !args.some(arg => /^-(?:delete|exec|execdir|ok|okdir|fls|fprint0?|fprintf)$/.test(arg));
+    case 'sed': return args[0] === '-n' && /^\d+(?:,(?:\d+|\$))?p$/.test(args[1] ?? '') && args.slice(2).every(arg => !arg.startsWith('-'));
+    case 'sort': return !args.some(arg => /^-\w*o/.test(arg) || /^--(?:output|compress)/.test(arg));
+    case 'uniq': return args.filter(arg => !arg.startsWith('-')).length <= 1;
+    case 'rg': return !args.some(arg => arg.startsWith('--pre'));
+    case 'defaults': return ['read', 'read-type', 'domains', 'find'].includes(args[0]);
+    case 'diskutil': return ['list', 'info'].includes(args[0]) || (args[0] === 'apfs' && args[1] === 'list');
+    case 'pmset': return args[0] === '-g';
+    case '/usr/libexec/PlistBuddy': return args.every((arg, i) => args[i - 1] !== '-c' || /^Print\b/.test(arg));
+    default: return true;
+  }
+}
+
 export interface FieldAttrs {
   readonly type?: string;
   readonly name?: string;
@@ -73,7 +145,19 @@ export function needsSubmitConfirmation(fields: readonly FieldAttrs[]): boolean 
   return fields.some(isSensitiveField);
 }
 
-/** True when a terminal command may change or delete things. Only adds a warning: every command needs Allow. */
+/** True when a terminal command may change or delete things. It always asks, with a warning. */
 export function isRiskyCommand(command: string): boolean {
   return RISKY_COMMAND.test(command) || WRITES_FILE.test(command);
+}
+
+/** True when a terminal command mentions files or words that hold passwords, keys or tokens. It always asks. */
+export function touchesCredentials(command: string): boolean {
+  return CREDENTIALS.test(command);
+}
+
+/** True when every part of a command is a known read-only call and no credentials are involved, so it runs without asking. */
+export function isReadOnlyCommand(command: string): boolean {
+  if (touchesCredentials(command)) return false;
+  const calls = simpleCalls(command.replace(HARMLESS_REDIRECT, ' '));
+  return calls !== null && calls.length > 0 && calls.every(readOnlyCall);
 }

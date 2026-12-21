@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentOptions, ModelListItem, RunResult, SDKMessage } from '@cursor/sdk';
@@ -52,6 +52,7 @@ function fakeSdk(run: FakeRun, catalog: ModelListItem[] = [{ id: 'model-a', disp
     options: [] as AgentOptions[],
     prompts: [] as string[],
     folderDuringRun: false,
+    rulesDuringRun: '',
     disposed: 0
   };
   const sdk: HarveySdk = {
@@ -59,6 +60,7 @@ function fakeSdk(run: FakeRun, catalog: ModelListItem[] = [{ id: 'model-a', disp
       create: async options => {
         seen.options.push(options);
         seen.folderDuringRun = existsSync(options.local!.cwd!);
+        seen.rulesDuringRun = readFileSync(join(options.local!.cwd!, 'AGENTS.md'), 'utf8');
         return {
           send: async prompt => {
             seen.prompts.push(prompt);
@@ -144,6 +146,9 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
   const [options] = seen.options;
   const folder = options.local!.cwd!;
   assert.deepEqual(options.tools, ['mcp']);
+  assert.equal(options.systemPrompt, undefined);
+  assert.deepEqual(options.local!.settingSources, ['project']);
+  assert.match(seen.rulesDuringRun, /You are Harvey/);
   assert.equal(options.local!.enableAgentRetries, false);
   assert.ok(options.local!.customTools);
   assert.deepEqual(Object.keys(options.local!.customTools!).sort(), [

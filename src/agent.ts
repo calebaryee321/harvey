@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -212,13 +212,15 @@ export class HarveySession {
     if (this.agent) return this.agent;
     requireNode(process.versions.node);
     this.dir = mkdtempSync(join(tmpdir(), 'harvey-grok-build-'));
+    // `systemPrompt` is gated per account; project rules from AGENTS.md work for everyone.
+    writeFileSync(join(this.dir, 'AGENTS.md'), SYSTEM_PROMPT + '\n');
     this.agent = await this.sdk.Agent.create({
       model: this.model,
       // Only the MCP family (Harvey customTools). Empty [] would block custom tools too.
       tools: ['mcp'],
-      systemPrompt: SYSTEM_PROMPT,
       local: {
         cwd: this.dir,
+        settingSources: ['project'],
         store: new this.sdk.JsonlLocalAgentStore(this.dir),
         enableAgentRetries: false,
         customTools: createHarveyTools(this.browser)

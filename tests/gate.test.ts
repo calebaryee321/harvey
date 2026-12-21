@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  isFinalAction,
+  isSensitiveField,
+  needsClickConfirmation,
+  needsSubmitConfirmation
+} from '../src/gate';
+
+test('Amazon-style final labels require confirmation', () => {
+  for (const label of ['Place your order', 'Buy Now', 'Place Order', 'Pay Now', 'Purchase']) {
+    assert.equal(isFinalAction(label), true, label);
+    assert.equal(needsClickConfirmation(label), true, label);
+  }
+});
+
+test('Add to Cart and Proceed to checkout are not final', () => {
+  for (const label of ['Add to Cart', 'add to cart', 'Proceed to checkout', 'Go to checkout', 'View cart']) {
+    assert.equal(isFinalAction(label), false, label);
+    assert.equal(needsClickConfirmation(label), false, label);
+  }
+});
+
+test('send, delete, submit, book, transfer and unsubscribe are final', () => {
+  for (const label of [
+    'Send message',
+    'Delete account',
+    'Remove item permanently',
+    'Submit application',
+    'Book now',
+    'Transfer funds',
+    'Unsubscribe'
+  ]) {
+    assert.equal(isFinalAction(label), true, label);
+  }
+});
+
+test('empty labels are never final', () => {
+  assert.equal(isFinalAction(''), false);
+  assert.equal(isFinalAction('   '), false);
+});
+
+test('password and card fields are sensitive', () => {
+  assert.equal(isSensitiveField({ type: 'password' }), true);
+  assert.equal(isSensitiveField({ autocomplete: 'cc-number' }), true);
+  assert.equal(isSensitiveField({ autocomplete: 'cc-csc' }), true);
+  assert.equal(isSensitiveField({ autocomplete: 'current-password' }), true);
+  assert.equal(isSensitiveField({ name: 'cardNumber' }), true);
+  assert.equal(isSensitiveField({ id: 'cvv' }), true);
+  assert.equal(isSensitiveField({ name: 'ssn' }), true);
+  assert.equal(isSensitiveField({ placeholder: 'Passcode' }), true);
+  assert.equal(isSensitiveField({ label: 'Credit card' }), true);
+});
+
+test('ordinary text fields are not sensitive', () => {
+  assert.equal(isSensitiveField({ type: 'text', name: 'email' }), false);
+  assert.equal(isSensitiveField({ type: 'search', name: 'q' }), false);
+  assert.equal(isSensitiveField({ autocomplete: 'email' }), false);
+});
+
+test('form submit confirmation follows sensitive fields', () => {
+  assert.equal(needsSubmitConfirmation([{ type: 'text', name: 'email' }]), false);
+  assert.equal(needsSubmitConfirmation([
+    { type: 'text', name: 'email' },
+    { type: 'password', name: 'password' }
+  ]), true);
+});

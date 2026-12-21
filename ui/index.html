@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harvey</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Harvey</div>
+    <div class="actions">
+      <select id="model" aria-label="Model"></select>
+      <button type="button" id="sign-in">Sign in to Grok Build</button>
+      <button type="button" id="stop">Stop</button>
+      <button type="button" id="new-chat">New chat</button>
+      <label class="speak"><input type="checkbox" id="speak"> Speak</label>
+    </div>
+  </header>
+  <p id="status" class="status" role="status"></p>
+  <main id="thread" class="thread" aria-live="polite"></main>
+  <section id="confirm" class="confirm hidden" aria-live="assertive">
+    <p id="confirm-text"></p>
+    <div class="confirm-actions">
+      <button type="button" id="confirm-yes">Confirm</button>
+      <button type="button" id="confirm-no">Cancel</button>
+    </div>
+  </section>
+  <form id="composer" class="composer">
+    <textarea id="input" rows="2" placeholder="Ask Harvey… (Option+Space to focus; use macOS dictation in this box)" autofocus></textarea>
+    <button type="submit" id="send">Send</button>
+  </form>
+  <script src="app.js"></script>
+</body>
+</html>

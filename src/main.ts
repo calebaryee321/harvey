@@ -1,0 +1,317 @@
+import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron';
+import { chmodSync, mkdirSync, unlinkSync, existsSync } from 'node:fs';
+import { createServer, type Server } from 'node:net';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import {
+  HarveyError,
+  HarveySession,
+  authStatus,
+  listModels,
+  loadSdk,
+  signIn,
+  type HarveySdk,
+  type ModelChoice
+} from './agent';
+import { LocalSpeech } from './speech';
+
+interface ThreadItem {
+  readonly kind: 'user' | 'assistant' | 'step' | 'error';
+  readonly text: string;
+}
+
+interface UiState {
+  readonly auth: string;
+  readonly models: readonly { id: string; name: string }[];
+  readonly modelId: string;
+  readonly busy: boolean;
+  readonly speak: boolean;
+  readonly speakSupported: boolean;
+  readonly status: string;
+  readonly thread: readonly ThreadItem[];
+  readonly pendingConfirm: string | null;
+}
+
+const SUPPORT = join(homedir(), 'Library', 'Application Support', 'Harvey');
+const SOCKET_PATH = join(SUPPORT, 'harvey.sock');
+
+let window: BrowserWindow | undefined;
+let sdk: HarveySdk | undefined;
+let session: HarveySession | undefined;
+let models: ModelChoice[] = [];
+let modelId = '';
+let busy = false;
+let speak = false;
+let status = 'Starting…';
+let auth = 'unknown';
+let thread: ThreadItem[] = [];
+let pendingConfirm: string | null = null;
+let confirmResolver: ((accepted: boolean) => void) | undefined;
+let socketServer: Server | undefined;
+const speech = new LocalSpeech();
+
+function push(kind: ThreadItem['kind'], text: string): void {
+  const last = thread[thread.length - 1];
+  if (kind === 'assistant' && last?.kind === 'assistant') {
+    thread = [...thread.slice(0, -1), { kind, text: last.text + text }];
+  } else {
+    thread = [...thread, { kind, text }];
+  }
+  publish();
+}
+
+function publish(): void {
+  const state: UiState = {
+    auth,
+    models: models.map(model => ({ id: model.id, name: model.name })),
+    modelId,
+    busy,
+    speak,
+    speakSupported: speech.supported,
+    status,
+    thread,
+    pendingConfirm
+  };
+  window?.webContents.send('harvey:state', state);
+}
+
+function askConfirm(message: string): Promise<boolean> {
+  if (confirmResolver) {
+    confirmResolver(false);
+    confirmResolver = undefined;
+  }
+  pendingConfirm = message;
+  status = 'Waiting for confirmation…';
+  publish();
+  if (speak && speech.supported) speech.speak(message);
+  return new Promise(resolve => {
+    confirmResolver = accepted => {
+      pendingConfirm = null;
+      confirmResolver = undefined;
+      status = accepted ? 'Confirmed.' : 'Cancelled.';
+      publish();
+      resolve(accepted);
+    };
+  });
+}
+
+async function ensureSdk(): Promise<HarveySdk> {
+  if (!sdk) sdk = await loadSdk();
+  return sdk;
+}
+
+async function refreshAuthAndModels(): Promise<void> {
+  const current = await ensureSdk();
+  auth = await authStatus(current);
+  if (auth !== 'logged-in') {
+    models = [];
+    modelId = '';
+    status = 'Sign in to Grok Build to begin.';
+    publish();
+    return;
+  }
+  models = await listModels(current);
+  if (!models.some(model => model.id === modelId)) {
+    modelId = models[0]?.id ?? '';
+  }
+  status = models.length ? 'Ready.' : 'No models available on this account.';
+  publish();
+}
+
+function selectedModel(): ModelChoice {
+  const choice = models.find(model => model.id === modelId);
+  if (!choice) throw new HarveyError('Choose a model first.');
+  return choice;
+}
+
+async function ensureSession(): Promise<HarveySession> {
+  const current = await ensureSdk();
+  const choice = selectedModel();
+  if (!session) {
+    session = new HarveySession(current, choice.selection, {
+      confirm: askConfirm,
+      onText: text => push('assistant', text),
+      onStep: step => push('step', step)
+    });
+  } else {
+    session.setModel(choice.selection);
+  }
+  return session;
+}
+
+async function handleSend(text: string): Promise<void> {
+  const prompt = text.trim();
+  if (!prompt) return;
+  if (busy) {
+    status = 'Harvey is already working. Press Stop first.';
+    publish();
+    return;
+  }
+  busy = true;
+  status = 'Working…';
+  push('user', prompt);
+  try {
+    const active = await ensureSession();
+    await active.send(prompt);
+    status = 'Done.';
+    if (speak && speech.supported) {
+      const last = [...thread].reverse().find(item => item.kind === 'assistant');
+      if (last) speech.speak(last.text.slice(0, 220));
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    push('error', message);
+    status = 'Error.';
+  } finally {
+    busy = false;
+    publish();
+  }
+}
+
+function showWindow(): void {
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  window.webContents.send('harvey:focus-input');
+}
+
+function startSocket(): void {
+  mkdirSync(SUPPORT, { recursive: true });
+  if (existsSync(SOCKET_PATH)) {
+    try { unlinkSync(SOCKET_PATH); } catch { /* replace stale socket */ }
+  }
+  socketServer = createServer(socket => {
+    let body = '';
+    socket.setEncoding('utf8');
+    socket.on('data', chunk => { body += chunk; });
+    socket.on('end', () => {
+      const text = body.trim();
+      if (!text) return;
+      showWindow();
+      void handleSend(text);
+    });
+  });
+  socketServer.listen(SOCKET_PATH, () => {
+    chmodSync(SOCKET_PATH, 0o600);
+  });
+  socketServer.on('error', error => {
+    status = 'Socket error: ' + (error instanceof Error ? error.message : String(error));
+    publish();
+  });
+}
+
+function createWindow(): void {
+  window = new BrowserWindow({
+    width: 420,
+    height: 640,
+    minWidth: 360,
+    minHeight: 480,
+    title: 'Harvey',
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      preload: join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+  window.once('ready-to-show', () => window?.show());
+  window.on('closed', () => { window = undefined; });
+  void window.loadFile(join(__dirname, '..', '..', 'ui', 'index.html'));
+}
+
+function wireIpc(): void {
+  ipcMain.on('harvey:ready', () => {
+    void refreshAuthAndModels().catch(error => {
+      status = error instanceof Error ? error.message : String(error);
+      publish();
+    });
+    publish();
+  });
+  ipcMain.on('harvey:send', (_event, text: unknown) => {
+    if (typeof text !== 'string') return;
+    void handleSend(text);
+  });
+  ipcMain.on('harvey:stop', () => {
+    speech.stop();
+    void session?.stop();
+    if (confirmResolver) {
+      confirmResolver(false);
+    }
+    status = 'Stopped.';
+    busy = false;
+    publish();
+  });
+  ipcMain.on('harvey:new-chat', () => {
+    speech.stop();
+    void (async () => {
+      await session?.newChat();
+      session = undefined;
+      thread = [];
+      status = 'New chat.';
+      busy = false;
+      publish();
+    })();
+  });
+  ipcMain.on('harvey:sign-in', () => {
+    void (async () => {
+      try {
+        status = await signIn(await ensureSdk());
+        await refreshAuthAndModels();
+      } catch (error) {
+        status = error instanceof Error ? error.message : String(error);
+        publish();
+      }
+    })();
+  });
+  ipcMain.on('harvey:set-model', (_event, id: unknown) => {
+    if (typeof id !== 'string') return;
+    if (!models.some(model => model.id === id)) return;
+    modelId = id;
+    session?.setModel(selectedModel().selection);
+    publish();
+  });
+  ipcMain.on('harvey:set-speak', (_event, enabled: unknown) => {
+    speak = enabled === true && speech.supported;
+    if (!speak) speech.stop();
+    publish();
+  });
+  ipcMain.on('harvey:confirm', (_event, accepted: unknown) => {
+    if (!confirmResolver) return;
+    confirmResolver(accepted === true);
+  });
+}
+
+app.whenReady().then(() => {
+  wireIpc();
+  createWindow();
+  startSocket();
+  const ok = globalShortcut.register('Alt+Space', () => showWindow());
+  if (!ok) {
+    status = 'Could not register Option+Space. Use the window or Siri shortcut.';
+    publish();
+  }
+  void refreshAuthAndModels().catch(error => {
+    status = error instanceof Error ? error.message : String(error);
+    publish();
+  });
+});
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  speech.stop();
+  if (socketServer) {
+    socketServer.close();
+    socketServer = undefined;
+  }
+  if (existsSync(SOCKET_PATH)) {
+    try { unlinkSync(SOCKET_PATH); } catch { /* best effort */ }
+  }
+  void session?.dispose();
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});

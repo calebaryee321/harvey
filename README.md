@@ -24,7 +24,7 @@ npm start
 
 1. `npm start` opens the always-on-top, transparent Harvey window. Drag it by any empty area; **Escape** hides it.
 2. Click **+** → **Sign in to Grok Build** and finish browser login.
-3. Pick a model in the **+** menu (every account model and variant appears).
+3. Pick a model in the **+** menu (every account model and variant appears). Harvey remembers it in `~/Library/Application Support/Harvey/settings.json`. Fast variants such as **Grok 4.7 Low Fast** respond much quicker than **Auto Intelligence**.
 4. The first time Harvey opens a site, log into Amazon (or others) inside **Harvey’s Chrome profile** at `~/Library/Application Support/Harvey/browser`. Sessions persist there.
 5. Optional: turn on **Speak** in the **+** menu for spoken summaries and confirmation prompts (`/usr/bin/say`).
 6. Optional: create the Siri shortcut — see [docs/siri-shortcut.md](docs/siri-shortcut.md).

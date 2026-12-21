@@ -76,13 +76,25 @@ export async function listModels(sdk: HarveySdk): Promise<ModelChoice[]> {
   if ((await sdk.Cursor.auth.status()).status !== 'logged-in') {
     throw new HarveyError('Grok Build is not signed in. Use Sign in to Grok Build first.');
   }
-  return (await sdk.Cursor.models.list()).flatMap(item => item.variants?.length
-    ? item.variants.map(variant => ({
-      id: item.id + ' · ' + variant.displayName,
-      name: item.displayName + ' · ' + variant.displayName,
-      selection: { id: item.id, params: variant.params }
-    }))
-    : [{ id: item.id, name: item.displayName, selection: { id: item.id } }]);
+  return (await sdk.Cursor.models.list()).flatMap(item => {
+    const variants = item.variants ?? [];
+    if (!variants.length) return [{ id: item.id, name: item.displayName, selection: { id: item.id } }];
+    return variants.map(variant => {
+      const base = variant.displayName.startsWith(item.displayName)
+        ? variant.displayName
+        : item.displayName + ' · ' + variant.displayName;
+      const shared = variants.filter(other => other.displayName === variant.displayName).length > 1;
+      const settings = variant.params
+        .filter(param => param.value !== 'false')
+        .map(param => param.value === 'true' ? param.id : param.value)
+        .join(', ');
+      return {
+        id: [item.id, ...variant.params.map(param => param.id + '=' + param.value)].join(' · '),
+        name: shared && settings ? base + ' (' + settings + ')' : base,
+        selection: { id: item.id, params: variant.params }
+      };
+    });
+  });
 }
 
 function asString(value: SDKJsonValue | undefined, field: string): string {

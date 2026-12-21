@@ -109,13 +109,25 @@ test('every model and variant becomes a picker choice', async () => {
         { displayName: 'High', params: [{ id: 'effort', value: 'high' }] },
         { displayName: 'Max', params: [{ id: 'effort', value: 'max' }] }
       ]
+    },
+    {
+      id: 'model-c',
+      displayName: 'Model C',
+      variants: [
+        { displayName: 'Model C', params: [{ id: 'effort', value: 'low' }, { id: 'fast', value: 'false' }] },
+        { displayName: 'Model C', params: [{ id: 'effort', value: 'low' }, { id: 'fast', value: 'true' }] },
+        { displayName: 'Model C Mini', params: [{ id: 'effort', value: 'mini' }] }
+      ]
     }
   ]);
   const models = await listModels(sdk);
   assert.deepEqual(models.map(model => [model.id, model.name]), [
     ['model-a', 'Model A'],
-    ['model-b · High', 'Model B · High'],
-    ['model-b · Max', 'Model B · Max']
+    ['model-b · effort=high', 'Model B · High'],
+    ['model-b · effort=max', 'Model B · Max'],
+    ['model-c · effort=low · fast=false', 'Model C (low)'],
+    ['model-c · effort=low · fast=true', 'Model C (low, fast)'],
+    ['model-c · effort=mini', 'Model C Mini']
   ]);
 });
 

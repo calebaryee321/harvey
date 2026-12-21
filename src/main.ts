@@ -1,5 +1,5 @@
 import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron';
-import { chmodSync, mkdirSync, unlinkSync, existsSync } from 'node:fs';
+import { chmodSync, mkdirSync, unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +34,7 @@ interface UiState {
 
 const SUPPORT = join(homedir(), 'Library', 'Application Support', 'Harvey');
 const SOCKET_PATH = join(SUPPORT, 'harvey.sock');
+const SETTINGS_PATH = join(SUPPORT, 'settings.json');
 
 let window: BrowserWindow | undefined;
 let sdk: HarveySdk | undefined;
@@ -95,6 +96,18 @@ function askConfirm(message: string): Promise<boolean> {
   });
 }
 
+function savedModelId(): string {
+  if (!existsSync(SETTINGS_PATH)) return '';
+  let saved: unknown;
+  try {
+    saved = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8'));
+  } catch {
+    throw new HarveyError('Could not read ' + SETTINGS_PATH + '. Delete it and pick a model again.');
+  }
+  const id = (saved as { modelId?: unknown } | null)?.modelId;
+  return typeof id === 'string' ? id : '';
+}
+
 async function ensureSdk(): Promise<HarveySdk> {
   if (!sdk) sdk = await loadSdk();
   return sdk;
@@ -112,7 +125,8 @@ async function refreshAuthAndModels(): Promise<void> {
   }
   models = await listModels(current);
   if (!models.some(model => model.id === modelId)) {
-    modelId = models[0]?.id ?? '';
+    const saved = savedModelId();
+    modelId = models.some(model => model.id === saved) ? saved : models[0]?.id ?? '';
   }
   status = models.length ? 'Ready.' : 'No models available on this account.';
   publish();
@@ -281,6 +295,7 @@ function wireIpc(): void {
     if (!models.some(model => model.id === id)) return;
     modelId = id;
     session?.setModel(selectedModel().selection);
+    writeFileSync(SETTINGS_PATH, JSON.stringify({ modelId }) + '\n');
     publish();
   });
   ipcMain.on('harvey:set-speak', (_event, enabled: unknown) => {

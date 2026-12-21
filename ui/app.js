@@ -7,14 +7,17 @@ const statusEl = document.getElementById('status');
 const statusText = document.getElementById('status-text');
 const confirmEl = document.getElementById('confirm');
 const confirmText = document.getElementById('confirm-text');
+const confirmHint = document.getElementById('confirm-hint');
 const robotEl = document.getElementById('robot');
 const composerEl = document.getElementById('composer');
 const inputEl = document.getElementById('input');
+const micEl = document.getElementById('mic');
 const sendEl = document.getElementById('send');
 const menuButton = document.getElementById('menu-button');
 const menuEl = document.getElementById('menu');
 const modelEl = document.getElementById('model');
 const speakEl = document.getElementById('speak');
+const conversationEl = document.getElementById('conversation');
 const signInEl = document.getElementById('sign-in');
 const stopEl = document.getElementById('stop');
 
@@ -28,7 +31,7 @@ const INLINE_TITLE_MAX = 24;
 
 const ROBOT_COLORS = {
   o: '#141838', B: '#5672f2', L: '#8099ff', D: '#3c53c9',
-  V: '#20234a', W: '#e6ecff', E: '#7fe6f7', A: '#ffc145'
+  V: '#20234a', W: '#e6ecff', E: '#7fe6f7', A: '#ffc145', G: '#5ff0a6'
 };
 const ROBOT_SPRITE = [
   '........ooooo.................',
@@ -62,11 +65,14 @@ const ROBOT_SPRITE = [
 const ROBOT_EYES = {
   idle: { color: 'E', rects: [[8, 11, 1, 1], [12, 11, 1, 1], [9, 12, 3, 1], [17, 11, 1, 1], [21, 11, 1, 1], [18, 12, 3, 1]] },
   working: { color: 'E', rects: [[9, 10, 2, 3], [18, 10, 2, 3]] },
-  alert: { color: 'A', rects: [[9, 9, 3, 4], [18, 9, 3, 4]] }
+  alert: { color: 'A', rects: [[9, 9, 3, 4], [18, 9, 3, 4]] },
+  listening: { color: 'G', rects: [[8, 11, 1, 2], [10, 10, 1, 4], [12, 11, 1, 2], [17, 11, 1, 2], [19, 10, 1, 4], [21, 11, 1, 2]] }
 };
+const PLACEHOLDERS = { off: 'Ask Harvey…', starting: 'Starting microphone…', listening: 'Listening…' };
 
 let latest = null;
 let busy = false;
+let listening = false;
 const expanded = new Set();
 
 function svg(tag, attrs) {
@@ -173,7 +179,7 @@ function renderModels(models, modelId) {
 function updateSend() {
   sendEl.classList.toggle('stop', busy);
   sendEl.setAttribute('aria-label', busy ? 'Stop' : 'Send');
-  sendEl.disabled = !busy && !inputEl.value.trim();
+  sendEl.disabled = !busy && (listening || !inputEl.value.trim());
 }
 
 function setMenu(open) {
@@ -182,19 +188,37 @@ function setMenu(open) {
 }
 
 function applyState(state) {
+  const wasListening = listening;
   latest = state;
   busy = !!state.busy;
+  listening = state.voice === 'starting' || state.voice === 'listening';
   render(true);
   confirmEl.hidden = !state.pendingConfirm;
   setText(confirmText, state.pendingConfirm || '');
-  robotEl.dataset.state = state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
+  confirmHint.hidden = !(listening && state.pendingConfirm);
+  setText(confirmHint, state.confirmByVoice ? 'Listening… say yes or no.' : 'Listening… say cancel, or click Confirm.');
+  robotEl.dataset.state = listening ? 'listening' : state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
   renderModels(state.models || [], state.modelId || '');
   speakEl.checked = !!state.speak;
   speakEl.disabled = !state.speakSupported;
+  conversationEl.checked = !!state.conversation;
+  conversationEl.disabled = !state.voiceSupported;
   signInEl.disabled = state.auth === 'logged-in';
   signInEl.textContent = state.auth === 'logged-in' ? 'Signed in' : 'Sign in to Grok Build';
   stopEl.disabled = !busy;
-  inputEl.disabled = busy;
+  micEl.classList.toggle('on', listening);
+  micEl.setAttribute('aria-pressed', String(listening));
+  micEl.setAttribute('aria-label', listening ? 'Stop listening' : 'Talk to Harvey');
+  micEl.disabled = !state.voiceSupported || (busy && !state.pendingConfirm);
+  inputEl.disabled = busy && !listening;
+  inputEl.readOnly = listening;
+  inputEl.placeholder = PLACEHOLDERS[state.voice] || PLACEHOLDERS.off;
+  if (listening) {
+    inputEl.value = state.heard || '';
+    inputEl.scrollLeft = inputEl.scrollWidth;
+  } else if (wasListening) {
+    inputEl.value = '';
+  }
   updateSend();
 }
 
@@ -204,6 +228,7 @@ composerEl.addEventListener('submit', event => {
     harvey.stop();
     return;
   }
+  if (listening) return;
   const text = inputEl.value.trim();
   if (!text) return;
   harvey.send(text);
@@ -239,6 +264,8 @@ document.getElementById('new-chat').addEventListener('click', () => { setMenu(fa
 stopEl.addEventListener('click', () => { setMenu(false); harvey.stop(); });
 modelEl.addEventListener('change', () => harvey.setModel(modelEl.value));
 speakEl.addEventListener('change', () => harvey.setSpeak(speakEl.checked));
+conversationEl.addEventListener('change', () => harvey.setConversation(conversationEl.checked));
+micEl.addEventListener('click', () => harvey.listen());
 document.getElementById('confirm-yes').addEventListener('click', () => harvey.confirm(true));
 document.getElementById('confirm-no').addEventListener('click', () => harvey.confirm(false));
 

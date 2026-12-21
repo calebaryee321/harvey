@@ -13,13 +13,17 @@ import {
   type HarveySdk,
   type ModelChoice
 } from './agent';
+import type { ConfirmRequest } from './browser';
+import { LocalListener, parseConfirmReply } from './listen';
 import { parseQuickCommand, runQuickCommand } from './quick';
-import { LocalSpeech } from './speech';
+import { LocalSpeech, spokenReply } from './speech';
 
 interface ThreadItem {
   readonly kind: 'user' | 'assistant' | 'step' | 'error';
   readonly text: string;
 }
+
+type VoiceState = 'off' | 'starting' | 'listening';
 
 interface UiState {
   readonly auth: string;
@@ -28,9 +32,14 @@ interface UiState {
   readonly busy: boolean;
   readonly speak: boolean;
   readonly speakSupported: boolean;
+  readonly conversation: boolean;
+  readonly voiceSupported: boolean;
+  readonly voice: VoiceState;
+  readonly heard: string;
   readonly status: string;
   readonly thread: readonly ThreadItem[];
   readonly pendingConfirm: string | null;
+  readonly confirmByVoice: boolean;
 }
 
 const SUPPORT = join(homedir(), 'Library', 'Application Support', 'Harvey');
@@ -48,9 +57,15 @@ let status = 'Starting…';
 let auth = 'unknown';
 let thread: ThreadItem[] = [];
 let pendingConfirm: string | null = null;
+let confirmByVoice = false;
 let confirmResolver: ((accepted: boolean) => void) | undefined;
 let socketServer: Server | undefined;
+let conversation = false;
+let voice: VoiceState = 'off';
+let heard = '';
+let voiceTurn = false;
 const speech = new LocalSpeech();
+const listener = new LocalListener();
 
 function push(kind: ThreadItem['kind'], text: string): void {
   const last = thread[thread.length - 1];
@@ -70,26 +85,115 @@ function publish(): void {
     busy,
     speak,
     speakSupported: speech.supported,
+    conversation,
+    voiceSupported: listener.supported,
+    voice,
+    heard,
     status,
     thread,
-    pendingConfirm
+    pendingConfirm,
+    confirmByVoice
   };
   window?.webContents.send('harvey:state', state);
 }
 
-function askConfirm(message: string): Promise<boolean> {
+function speakThen(text: string, next: () => void): void {
+  speech.speak(text, message => {
+    if (!message) {
+      next();
+      return;
+    }
+    status = message;
+    publish();
+  });
+}
+
+function voiceError(message: string): void {
+  if (busy) {
+    status = message;
+    publish();
+    return;
+  }
+  push('user', 'Voice');
+  push('error', message);
+}
+
+function answerConfirm(text: string): void {
+  const reply = parseConfirmReply(text);
+  if (reply === 'no' || (reply === 'yes' && confirmByVoice)) {
+    confirmResolver?.(reply === 'yes');
+    return;
+  }
+  status = reply === 'yes' ? 'This one needs a click on Confirm. Or say cancel.' : 'Say yes or no, or use the buttons.';
+  publish();
+  if (speech.supported) speech.speak(status);
+}
+
+function stopListening(): void {
+  if (voice === 'off') return;
+  listener.stop();
+  voice = 'off';
+  heard = '';
+  publish();
+}
+
+/** Stops any speech first, so tapping the mic while Harvey talks interrupts it. */
+function startListening(): void {
+  if (!listener.supported) return;
+  if (busy && !confirmResolver) {
+    status = 'Harvey is already working. Press Stop first.';
+    publish();
+    return;
+  }
+  speech.stop();
+  voice = 'starting';
+  heard = '';
+  publish();
+  listener.listen({
+    onListening: () => {
+      voice = 'listening';
+      publish();
+    },
+    onPartial: text => {
+      heard = text;
+      publish();
+    },
+    onEnd: (text, error) => {
+      voice = 'off';
+      heard = '';
+      if (error) voiceError(error);
+      else if (confirmResolver) answerConfirm(text);
+      else if (text) void handleSend(text, true);
+      else {
+        status = 'Didn’t hear anything.';
+        publish();
+      }
+    }
+  });
+}
+
+function askConfirm(request: ConfirmRequest): Promise<boolean> {
   if (confirmResolver) {
     confirmResolver(false);
     confirmResolver = undefined;
   }
-  pendingConfirm = message;
+  pendingConfirm = request.message;
+  confirmByVoice = request.voiceApproval;
   status = 'Waiting for confirmation…';
   publish();
-  if (speak && speech.supported) speech.speak(message);
+  if ((voiceTurn || speak) && speech.supported) {
+    const listen = voiceTurn || conversation;
+    const hint = !listen ? '' : request.voiceApproval ? ' Say yes or no.' : ' Click Confirm to go ahead, or say cancel.';
+    speakThen(request.message + hint, () => {
+      if (listen && confirmResolver) startListening();
+    });
+  }
   return new Promise(resolve => {
     confirmResolver = accepted => {
       pendingConfirm = null;
       confirmResolver = undefined;
+      speech.stop();
+      stopListening();
       status = accepted ? 'Confirmed.' : 'Cancelled.';
       publish();
       resolve(accepted);
@@ -154,7 +258,8 @@ async function ensureSession(): Promise<HarveySession> {
   return session;
 }
 
-async function handleSend(text: string): Promise<void> {
+/** Spoken requests (mic or Siri) always get a spoken reply; typed ones follow the Speak toggle. */
+async function handleSend(text: string, spoken = false): Promise<void> {
   const prompt = text.trim();
   if (!prompt) return;
   if (busy) {
@@ -162,8 +267,11 @@ async function handleSend(text: string): Promise<void> {
     publish();
     return;
   }
+  stopListening();
   busy = true;
+  voiceTurn = spoken;
   status = 'Working…';
+  const start = thread.length;
   push('user', prompt);
   try {
     const quick = parseQuickCommand(prompt);
@@ -174,9 +282,11 @@ async function handleSend(text: string): Promise<void> {
       await active.send(prompt);
     }
     status = 'Done.';
-    if (speak && speech.supported) {
-      const last = [...thread].reverse().find(item => item.kind === 'assistant');
-      if (last) speech.speak(last.text.slice(0, 220));
+    const reply = thread.slice(start).reverse().find(item => item.kind === 'assistant');
+    if (reply && (spoken || speak) && speech.supported) {
+      speakThen(spokenReply(reply.text), () => {
+        if (conversation) startListening();
+      });
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -202,6 +312,11 @@ function toggleWindow(): void {
   else showWindow();
 }
 
+function showAndListen(): void {
+  showWindow();
+  if (voice === 'off') startListening();
+}
+
 function startSocket(): void {
   mkdirSync(SUPPORT, { recursive: true });
   if (existsSync(SOCKET_PATH)) {
@@ -215,7 +330,7 @@ function startSocket(): void {
       const text = body.trim();
       if (!text) return;
       showWindow();
-      void handleSend(text);
+      void handleSend(text, true);
     });
   });
   socketServer.listen(SOCKET_PATH, () => {
@@ -265,6 +380,7 @@ function wireIpc(): void {
   });
   ipcMain.on('harvey:stop', () => {
     speech.stop();
+    stopListening();
     void session?.stop();
     if (confirmResolver) {
       confirmResolver(false);
@@ -276,6 +392,7 @@ function wireIpc(): void {
   });
   ipcMain.on('harvey:new-chat', () => {
     speech.stop();
+    stopListening();
     void (async () => {
       await session?.newChat();
       session = undefined;
@@ -309,6 +426,14 @@ function wireIpc(): void {
     if (!speak) speech.stop();
     publish();
   });
+  ipcMain.on('harvey:set-conversation', (_event, enabled: unknown) => {
+    conversation = enabled === true && listener.supported;
+    publish();
+  });
+  ipcMain.on('harvey:listen', () => {
+    if (voice === 'off') startListening();
+    else stopListening();
+  });
   ipcMain.on('harvey:confirm', (_event, accepted: unknown) => {
     if (!confirmResolver) return;
     confirmResolver(accepted === true);
@@ -325,6 +450,10 @@ app.whenReady().then(() => {
     status = 'Could not register Option+H. Use the window or Siri shortcut.';
     publish();
   }
+  if (!globalShortcut.register('Alt+J', showAndListen)) {
+    status = 'Could not register Option+J. Use the mic button.';
+    publish();
+  }
   void refreshAuthAndModels().catch(error => {
     status = error instanceof Error ? error.message : String(error);
     publish();
@@ -334,6 +463,7 @@ app.whenReady().then(() => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   speech.stop();
+  listener.stop();
   if (socketServer) {
     socketServer.close();
     socketServer = undefined;

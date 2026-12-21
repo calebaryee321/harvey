@@ -36,7 +36,8 @@ nc -U "$SOCKET"
 1. In a terminal: `cd /Users/calebaryee/HARVEY && npm start`
 2. Sign in to Grok Build in the Harvey window.
 3. Say **“Hey Siri, Harvey”**, dictate a request, and wait for Siri to finish.
-4. Harvey’s window should come forward and run the request.
+4. Harvey’s window should come forward and run the request, then speak the reply (Siri requests always get a spoken reply).
+5. With **Conversation** on in the **+** menu, Harvey listens on its own mic after replying, so you can follow up without saying “Hey Siri” again.
 
 ## Notes
 

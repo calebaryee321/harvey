@@ -6,10 +6,17 @@ import {
   isSensitiveField,
   needsClickConfirmation,
   needsSubmitConfirmation,
+  voiceMayApprove,
   type FieldAttrs
 } from './gate';
 
-export type ConfirmFn = (message: string) => Promise<boolean>;
+export interface ConfirmRequest {
+  readonly message: string;
+  /** Whether a spoken "yes" may approve. Cancel is always allowed by voice. */
+  readonly voiceApproval: boolean;
+}
+
+export type ConfirmFn = (request: ConfirmRequest) => Promise<boolean>;
 
 export interface BrowserOptions {
   readonly userDataDir?: string;
@@ -139,7 +146,10 @@ export class HarveyBrowser {
     });
 
     if (needsClickConfirmation(label)) {
-      const ok = await this.confirm('Confirm click on "' + label + '"? This looks like a final action.');
+      const ok = await this.confirm({
+        message: 'Confirm click on "' + label + '"? This looks like a final action.',
+        voiceApproval: voiceMayApprove(label)
+      });
       if (!ok) return 'Click cancelled by user: ' + label;
     }
 
@@ -185,7 +195,10 @@ export class HarveyBrowser {
         });
       });
       if (needsSubmitConfirmation(formFields)) {
-        const ok = await this.confirm('Confirm submitting a form that contains a sensitive field?');
+        const ok = await this.confirm({
+          message: 'Confirm submitting a form that contains a sensitive field?',
+          voiceApproval: false
+        });
         if (!ok) return 'Form submit cancelled by user.';
       }
     }

@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HarveyBrowser } from '../src/browser';
+import { HarveyBrowser, type ConfirmRequest } from '../src/browser';
 
 async function serveFixtures(): Promise<{ base: string; close: () => Promise<void> }> {
   const root = join(process.cwd(), 'tests', 'fixtures');
@@ -29,7 +29,7 @@ async function serveFixtures(): Promise<{ base: string; close: () => Promise<voi
 }
 
 async function withBrowser(
-  confirm: (message: string) => Promise<boolean>,
+  confirm: (request: ConfirmRequest) => Promise<boolean>,
   body: (browser: HarveyBrowser, base: string) => Promise<void>
 ): Promise<void> {
   const fixtures = await serveFixtures();
@@ -70,9 +70,9 @@ test('Add to Cart clicks without confirmation', async () => {
   });
 });
 
-test('Place your order waits for confirmation and skips when declined', async () => {
-  const prompts: string[] = [];
-  await withBrowser(async message => { prompts.push(message); return false; }, async (browser, base) => {
+test('Place your order waits for confirmation, needs a click, and skips when declined', async () => {
+  const prompts: ConfirmRequest[] = [];
+  await withBrowser(async request => { prompts.push(request); return false; }, async (browser, base) => {
     await browser.open(base + 'shop.html');
     const snap = await browser.snapshot();
     const order = snap.elements.find(el => /Place your order/i.test(el.name));
@@ -80,10 +80,38 @@ test('Place your order waits for confirmation and skips when declined', async ()
     const result = await browser.click(order!.ref);
     assert.match(result, /cancelled/i);
     assert.equal(prompts.length, 1);
-    assert.match(prompts[0], /Place your order/i);
+    assert.match(prompts[0].message, /Place your order/i);
+    assert.equal(prompts[0].voiceApproval, false);
 
     const after = await browser.snapshot();
     assert.match(after.text, /idle/);
+  });
+});
+
+test('Send message confirmation may be approved by voice', async () => {
+  const prompts: ConfirmRequest[] = [];
+  await withBrowser(async request => { prompts.push(request); return true; }, async (browser, base) => {
+    await browser.open(base + 'shop.html');
+    const snap = await browser.snapshot();
+    const send = snap.elements.find(el => /Send message/i.test(el.name));
+    assert.ok(send);
+    assert.match(await browser.click(send!.ref), /Clicked Send message/i);
+    assert.equal(prompts.length, 1);
+    assert.equal(prompts[0].voiceApproval, true);
+    assert.match((await browser.snapshot()).text, /sent/);
+  });
+});
+
+test('submitting a form with card fields needs a click', async () => {
+  const prompts: ConfirmRequest[] = [];
+  await withBrowser(async request => { prompts.push(request); return false; }, async (browser, base) => {
+    await browser.open(base + 'form.html');
+    const snap = await browser.snapshot();
+    const email = snap.elements.find(el => el.type === 'email');
+    assert.ok(email);
+    assert.match(await browser.type(email!.ref, 'me@example.com', true), /cancelled/i);
+    assert.equal(prompts.length, 1);
+    assert.equal(prompts[0].voiceApproval, false);
   });
 });
 

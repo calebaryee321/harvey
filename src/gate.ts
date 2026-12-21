@@ -3,6 +3,11 @@
 const FINAL_ACTION =
   /\b(buy(\s+now)?|place(\s+your)?\s+order|pay(\s+now)?|purchase|subscribe|send|delete|remove|submit|book|transfer|unsubscribe|confirm(\s+purchase)?|complete(\s+purchase)?|place\s+order)\b/i;
 
+const VOICE_APPROVABLE = /\b(send|delete|remove|unsubscribe)\b/i;
+
+const MAY_SPEND_MONEY =
+  /\b(buy|purchase|order|pay|payment|checkout|check\s+out|transfer|book|subscribe|donate|money|cash|funds|tip|bid|rent|reserve|renew|upgrade)\b|[$€£¥\d]/i;
+
 const SENSITIVE_NAME =
   /\b(password|passcode|passwd|card|cc[-_]?num|credit|debit|cvv|cvc|ssn|social|security[-_]?code|cardnumber|card[-_]?number)\b/i;
 
@@ -41,6 +46,14 @@ export function isSensitiveField(attrs: FieldAttrs): boolean {
     .filter((value): value is string => !!value)
     .join(' ');
   return SENSITIVE_NAME.test(haystack);
+}
+
+/**
+ * True when a spoken "yes" may approve this final action: only clearly non-monetary verbs.
+ * Anything that may spend money, and ambiguous labels such as Confirm or Submit, need a click.
+ */
+export function voiceMayApprove(label: string): boolean {
+  return isFinalAction(label) && VOICE_APPROVABLE.test(label) && !MAY_SPEND_MONEY.test(label);
 }
 
 /** Clicks on final-action labels need confirmation. */

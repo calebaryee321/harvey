@@ -4,7 +4,8 @@ import {
   isFinalAction,
   isSensitiveField,
   needsClickConfirmation,
-  needsSubmitConfirmation
+  needsSubmitConfirmation,
+  voiceMayApprove
 } from '../src/gate';
 
 test('Amazon-style final labels require confirmation', () => {
@@ -32,6 +33,35 @@ test('send, delete, submit, book, transfer and unsubscribe are final', () => {
     'Unsubscribe'
   ]) {
     assert.equal(isFinalAction(label), true, label);
+  }
+});
+
+test('voice may approve send, delete, remove and unsubscribe', () => {
+  for (const label of ['Send message', 'Delete draft', 'Remove item permanently', 'Unsubscribe']) {
+    assert.equal(voiceMayApprove(label), true, label);
+  }
+});
+
+test('anything that may spend money, or is ambiguous, needs a click', () => {
+  for (const label of [
+    'Place your order',
+    'Buy Now',
+    'Pay Now',
+    'Purchase',
+    'Complete purchase',
+    'Book now',
+    'Transfer funds',
+    'Subscribe',
+    'Send money',
+    'Send $20',
+    'Send payment',
+    'Send 20',
+    'Submit order',
+    'Submit',
+    'Confirm',
+    'Add to Cart'
+  ]) {
+    assert.equal(voiceMayApprove(label), false, label);
   }
 });
 

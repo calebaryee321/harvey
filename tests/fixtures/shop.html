@@ -11,12 +11,14 @@
   <button id="checkout">Proceed to checkout</button>
   <button id="order">Place your order</button>
   <button id="buy">Buy Now</button>
+  <button id="send">Send message</button>
   <div id="status">idle</div>
   <script>
     document.getElementById('add').onclick = () => { document.getElementById('status').textContent = 'added'; };
     document.getElementById('checkout').onclick = () => { document.getElementById('status').textContent = 'checkout'; };
     document.getElementById('order').onclick = () => { document.getElementById('status').textContent = 'ordered'; };
     document.getElementById('buy').onclick = () => { document.getElementById('status').textContent = 'bought'; };
+    document.getElementById('send').onclick = () => { document.getElementById('status').textContent = 'sent'; };
   </script>
 </body>
 </html>

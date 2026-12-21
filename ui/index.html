@@ -20,6 +20,7 @@
   <section id="confirm" class="confirm glass" aria-live="assertive" hidden>
     <p class="confirm-title"><span class="card-icon" aria-hidden="true"></span>Confirm</p>
     <p id="confirm-text" class="confirm-text"></p>
+    <p id="confirm-hint" class="confirm-hint" hidden></p>
     <div class="confirm-actions">
       <button type="button" id="confirm-yes">Confirm</button>
       <button type="button" id="confirm-no">Cancel</button>
@@ -36,10 +37,14 @@
       <button type="button" id="sign-in" class="menu-item">Sign in to Grok Build</button>
       <label class="menu-item">Model <select id="model"></select></label>
       <label class="menu-item">Speak <input type="checkbox" id="speak"></label>
+      <label class="menu-item">Conversation <input type="checkbox" id="conversation"></label>
       <button type="button" id="new-chat" class="menu-item">New chat</button>
       <button type="button" id="stop" class="menu-item">Stop</button>
     </div>
     <input id="input" type="text" placeholder="Ask Harvey…" aria-label="Message Harvey" autocomplete="off" autofocus>
+    <button type="button" id="mic" class="round mic" aria-label="Talk to Harvey" aria-pressed="false">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.75" y="1.5" width="4.5" height="8" rx="2.25"/><path d="M3.25 7.75a4.75 4.75 0 0 0 9.5 0M8 12.5v2"/></svg>
+    </button>
     <button type="submit" id="send" class="round send" aria-label="Send" disabled>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path class="icon-send" d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25"/><rect class="icon-stop" x="4.5" y="4.5" width="7" height="7" rx="1.5"/></svg>
     </button>

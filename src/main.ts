@@ -17,9 +17,10 @@ import {
 import { HarveyApps } from './apps';
 import { LocalBrain, type LocalOutcome, type RunTool } from './brain';
 import { HarveyBrowser, type ConfirmRequest } from './browser';
-import { LocalListener, parseConfirmReply } from './listen';
+import { LocalListener, isStopCommand, parseConfirmReply } from './listen';
 import { parseQuickCommand, runQuickCommand } from './quick';
 import { LocalSpeech, spokenReply } from './speech';
+import { stopAll } from './stop';
 
 interface ThreadItem {
   readonly kind: 'user' | 'assistant' | 'step' | 'error';
@@ -41,7 +42,7 @@ interface UiState {
   readonly heard: string;
   readonly status: string;
   readonly thread: readonly ThreadItem[];
-  readonly pendingConfirm: string | null;
+  readonly pendingConfirm: ConfirmRequest | null;
   readonly confirmByVoice: boolean;
 }
 
@@ -59,7 +60,9 @@ let speak = false;
 let status = 'Starting…';
 let auth = 'unknown';
 let thread: ThreadItem[] = [];
-let pendingConfirm: string | null = null;
+/** Stop starts a new turn number, so the stopped turn's late result is neither shown nor spoken. */
+let turn = 0;
+let pendingConfirm: ConfirmRequest | null = null;
 let confirmByVoice = false;
 let confirmResolver: ((accepted: boolean) => void) | undefined;
 let socketServer: Server | undefined;
@@ -154,14 +157,9 @@ function stopListening(): void {
   publish();
 }
 
-/** Stops any speech first, so tapping the mic while Harvey talks interrupts it. */
+/** Stops any speech first, so tapping the mic while Harvey talks interrupts it. Works while busy, for a spoken "stop". */
 function startListening(): void {
   if (!listener.supported) return;
-  if (busy && !confirmResolver) {
-    status = 'Harvey is already working. Press Stop first.';
-    publish();
-    return;
-  }
   speech.stop();
   brain.prewarm();
   voice = 'starting';
@@ -181,6 +179,7 @@ function startListening(): void {
       heard = '';
       if (error) voiceError(error);
       else if (confirmResolver) answerConfirm(text);
+      else if (isStopCommand(text)) stop();
       else if (text) void handleSend(text, true);
       else {
         status = 'Didn’t hear anything.';
@@ -191,11 +190,15 @@ function startListening(): void {
 }
 
 function askConfirm(request: ConfirmRequest): Promise<boolean> {
+  // A tool still preparing its question when Stop came must not ask afterwards.
+  if (!busy) return Promise.resolve(false);
   if (confirmResolver) {
     confirmResolver(false);
     confirmResolver = undefined;
   }
-  pendingConfirm = request.message;
+  // Words spoken before the question must not answer it.
+  stopListening();
+  pendingConfirm = request;
   confirmByVoice = request.voiceApproval;
   status = 'Waiting for confirmation…';
   publish();
@@ -294,7 +297,7 @@ async function handleSend(text: string, spoken = false): Promise<void> {
   const prompt = text.trim();
   if (!prompt) return;
   if (busy) {
-    status = 'Harvey is already working. Press Stop first.';
+    status = 'Harvey is already working. Press Stop or say “stop” first.';
     publish();
     return;
   }
@@ -302,6 +305,7 @@ async function handleSend(text: string, spoken = false): Promise<void> {
   busy = true;
   voiceTurn = spoken;
   status = 'Working…';
+  const current = ++turn;
   const start = thread.length;
   push('user', prompt);
   try {
@@ -317,24 +321,45 @@ async function handleSend(text: string, spoken = false): Promise<void> {
       } else if (local.kind === 'escalate') {
         push('step', local.note ? 'Grok Build (' + local.note + ')' : 'Grok Build');
         const active = await ensureSession();
+        if (current !== turn) return;
         await active.send(prompt);
       }
     }
+    if (current !== turn) return;
     status = 'Done.';
     const reply = thread.slice(start).reverse().find(item => item.kind === 'assistant');
-    if (reply && (spoken || speak) && speech.supported) {
+    // While the mic is open (tapped during the turn), Harvey's own voice would be heard as a request.
+    if (reply && (spoken || speak) && speech.supported && voice === 'off') {
       speakThen(spokenReply(reply.text), () => {
         if (conversation) startListening();
       });
     }
   } catch (error) {
+    if (current !== turn) return;
     const message = error instanceof Error ? error.message : String(error);
     push('error', message);
     status = 'Error.';
   } finally {
-    busy = false;
-    publish();
+    if (current === turn) {
+      busy = false;
+      publish();
+    }
   }
+}
+
+/** Stop button, Option+Escape and a spoken "stop": ends the turn, a pending confirmation, speech, listening and the outline. */
+function stop(): void {
+  turn++;
+  void stopAll({ speech, listener, brain, session, browser, cancelConfirm: () => confirmResolver?.(false) }).catch(error => {
+    status = 'Stop: ' + (error instanceof Error ? error.message : String(error));
+    publish();
+  });
+  voice = 'off';
+  heard = '';
+  if (busy) push('error', 'Stopped.');
+  status = 'Stopped.';
+  busy = false;
+  publish();
 }
 
 function showWindow(): void {
@@ -423,19 +448,7 @@ function wireIpc(): void {
     if (typeof text !== 'string') return;
     void handleSend(text);
   });
-  ipcMain.on('harvey:stop', () => {
-    speech.stop();
-    stopListening();
-    brain.cancel();
-    void session?.stop();
-    if (confirmResolver) {
-      confirmResolver(false);
-    }
-    if (busy) push('error', 'Stopped.');
-    status = 'Stopped.';
-    busy = false;
-    publish();
-  });
+  ipcMain.on('harvey:stop', stop);
   ipcMain.on('harvey:new-chat', () => {
     speech.stop();
     stopListening();
@@ -498,6 +511,10 @@ app.whenReady().then(() => {
   }
   if (!globalShortcut.register('Alt+J', showAndListen)) {
     status = 'Could not register Option+J. Use the mic button.';
+    publish();
+  }
+  if (!globalShortcut.register('Alt+Escape', stop)) {
+    status = 'Could not register Option+Escape. Use the Stop button or say “stop”.';
     publish();
   }
   void refreshAuthAndModels().catch(error => {

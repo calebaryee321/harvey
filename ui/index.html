@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Harvey</title>
   <link rel="stylesheet" href="style.css">
@@ -20,6 +20,9 @@
   <section id="confirm" class="confirm glass" aria-live="assertive" hidden>
     <p class="confirm-title"><span class="card-icon" aria-hidden="true"></span>Confirm</p>
     <p id="confirm-text" class="confirm-text"></p>
+    <img id="confirm-image" class="confirm-image" alt="The element Harvey will act on, outlined" hidden>
+    <p id="confirm-place" class="confirm-detail confirm-place" hidden></p>
+    <p id="confirm-context" class="confirm-detail confirm-context" hidden></p>
     <p id="confirm-hint" class="confirm-hint" hidden></p>
     <div class="confirm-actions">
       <button type="button" id="confirm-yes">Confirm</button>

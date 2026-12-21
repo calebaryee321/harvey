@@ -183,11 +183,21 @@ export class LocalListener {
 
 const YES = /^(yes|yeah|yep|confirm|confirmed|do it|go ahead)( please)?$/;
 const NO = /^(no|nope|cancel|stop|don't|do not|never mind)\b/;
+const STOP = /^(stop|stop it|cancel|never ?mind)$/;
+
+function words(text: string): string {
+  return text.toLowerCase().replace(/’/g, "'").replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
 
 /** Exact short answers only, so stray speech never approves anything. */
 export function parseConfirmReply(text: string): 'yes' | 'no' | null {
-  const words = text.toLowerCase().replace(/’/g, "'").replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (YES.test(words)) return 'yes';
-  if (NO.test(words)) return 'no';
+  const reply = words(text);
+  if (YES.test(reply)) return 'yes';
+  if (NO.test(reply)) return 'no';
   return null;
+}
+
+/** Only the whole utterance counts, so "stop the music" stays a request. */
+export function isStopCommand(text: string): boolean {
+  return STOP.test(words(text));
 }

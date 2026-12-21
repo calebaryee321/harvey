@@ -14,6 +14,7 @@ import {
   SENTENCE_PAUSE_MS,
   addResult,
   heardText,
+  isStopCommand,
   parseConfirmReply,
   pauseAllowance,
   type ListenEvents
@@ -232,6 +233,15 @@ test('only exact short answers count as yes', () => {
 test('no, cancel and stop count as no', () => {
   for (const text of ['No.', 'Nope', 'Cancel.', 'cancel it', 'Stop!', 'Don’t.', 'Do not do that', 'Never mind']) {
     assert.equal(parseConfirmReply(text), 'no', text);
+  }
+});
+
+test('only a bare stop, stop it, cancel or never mind stops Harvey', () => {
+  for (const text of ['Stop.', 'stop', 'Stop it!', 'Cancel.', 'Never mind.', 'Nevermind']) {
+    assert.equal(isStopCommand(text), true, text);
+  }
+  for (const text of ['', 'Stop the music', 'Cancel my order', 'Don’t stop', 'Stop, stop, stop', 'Never mind, open Safari', 'No']) {
+    assert.equal(isStopCommand(text), false, text);
   }
 });
 

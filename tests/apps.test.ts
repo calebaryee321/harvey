@@ -92,12 +92,32 @@ test('final actions go through the confirmation gate first', async () => {
   assert.equal(declined.prompts.length, 1);
   assert.match(declined.prompts[0].message, /"Delete" in JW Library/);
   assert.equal(declined.prompts[0].voiceApproval, true);
+  assert.equal(declined.prompts[0].place, 'JW Library');
+  assert.equal(declined.prompts[0].context, 'Button “Delete”');
+  assert.equal(declined.prompts[0].image, undefined);
 
   const accepted = setup(true);
   await accepted.apps.snapshot('JW Library');
   await accepted.apps.press(ref('Buy'));
   assert.equal(accepted.prompts[0].voiceApproval, false);
   assert.equal(accepted.actions().length, 1);
+});
+
+test('the confirmation card names the app, its window and the control', async () => {
+  const prompts: ConfirmRequest[] = [];
+  const finder = { app: 'Finder', window: 'Downloads', elements: [{ path: [0, 2], role: 'AXButton', label: 'Move to Trash', enabled: true }], text: '' };
+  const apps = new HarveyApps(async request => {
+    prompts.push(request);
+    return false;
+  }, async raw => JSON.stringify(JSON.parse(raw).command === 'snapshot' ? finder : { done: true }));
+  await apps.snapshot('Finder');
+  assert.equal(await apps.press('a1'), 'Press cancelled by user: Move to Trash');
+  assert.deepEqual(prompts, [{
+    message: 'Confirm pressing "Move to Trash" in Finder? This looks like a final action.',
+    voiceApproval: true,
+    place: 'Finder · Downloads',
+    context: 'Button “Move to Trash”'
+  }]);
 });
 
 test('typing sends the text, and password or secure fields are refused', async () => {

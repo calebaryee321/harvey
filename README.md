@@ -37,10 +37,11 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 | `make it louder`, `open my music app`, `go to apple.com`, `thanks` | Apple's on-device model answers in about a second. Anything bigger goes to Grok Build in the same card; each card shows **On-device** or **Grok Build** in its steps. |
 | `play the first video in the Videos section of JW Library`, `pause it` | Grok Build reads and presses inside JW Library, Music or Finder (see [Mac apps](#mac-apps)). |
 | **“Hey Siri, Harvey”** | Siri dictates on-device and hands the text to Harvey. Harvey must already be running. |
-| **Confirm** / **Cancel** | Shown before any buy, pay, send, delete, move to Trash, submit, book, transfer, donate, free trial, or unsubscribe click. Nothing happens until you confirm (see [Voice](#voice) for spoken answers). |
+| **Confirm** / **Cancel** | Shown before any buy, pay, send, delete, move to Trash, submit, book, transfer, donate, free trial, or unsubscribe click. The card shows the target: a picture of the element (also outlined in Harvey's Chrome window), the site and page title, and who an email goes to (“Send this email to abcdxx@example.com?”); in JW Library, Music and Finder, the app, window and control. Nothing happens until you confirm (see [Voice](#voice) for spoken answers). |
 | Follow-ups | Harvey remembers the chat, so “a bit louder” works. **+** → **New chat** starts fresh. |
 | **+** → **Conversation** | After each spoken reply, Harvey listens again for about 8 seconds so you can follow up hands-free. |
 | **Stop** | The send button turns into Stop while Harvey works (also in the **+** menu). |
+| **Option+Escape** | Stops everything, from any app: the running request, a waiting confirmation (as Cancel), speech and listening. |
 | **+** → **Speak** | Typed requests get spoken replies too. |
 
 ## What Harvey can do
@@ -53,7 +54,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 - Listen through the mic and answer out loud, including hands-free follow-ups in **Conversation** mode
 - Show each request as a card with its latest step; click a card for the full steps and reply
 - Remember earlier requests within a chat
-- Stop a turn, or start a new chat (disposes the agent and deletes its temp folder)
+- Stop everything (Stop, Option+Escape, or a spoken “stop”), or start a new chat (disposes the agent and deletes its temp folder)
 
 ## What Harvey will not do
 
@@ -71,6 +72,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 
 - **Spoken replies:** requests made by voice (mic, Option+J, Siri) always get a spoken reply: the final answer, cut at a sentence end around 400 characters. Typed requests are spoken only when **Speak** is on.
 - **Interrupt:** tapping the mic or pressing **Option+J** while Harvey is speaking stops the speech and starts listening.
+- **Stop by voice:** while Harvey works or talks, tap the mic or press **Option+J** and say only “stop”, “stop it”, “cancel” or “never mind”. Anything longer is a request. If the mic is still open when a reply is ready, Harvey shows it without speaking.
 - **Pauses:** pauses of about 2 seconds are fine, and longer ones after words like “to”, “and”, “at”, “dot”, a comma, or half an address. Listening also ends after 8 seconds without speech (the **Conversation** window) or after a minute in total.
 - **Email addresses:** say them naturally, for example “abcd x x at example dot com”. The recognizer writes “abcdxx at example.com” and Grok Build turns it into abcdxx@example.com. For Gmail it opens a pre-filled draft and asks before clicking **Send**; a spoken “yes” works for a plain Send button.
 - **On-device:** recognition runs on this Mac with Apple's `SpeechAnalyzer`. The mic is open while the mic button is lit: dim green while the input starts (Bluetooth headsets take a moment), bright green with green robot eyes once sound is flowing. Nearby voices are heard too.
@@ -105,7 +107,7 @@ Grok Build can work inside three apps: **JW Library**, **Music** and **Finder**.
 
 ## How it works
 
-- **Window:** Electron, frameless, transparent and always on top (420×640). The renderer is sandboxed (`contextIsolation`, no Node, strict CSP, plain-text rendering) and never gets the mic or network.
+- **Window:** Electron, frameless, transparent and always on top (420×640). The renderer is sandboxed (`contextIsolation`, no Node, strict CSP, plain-text rendering) and never gets the mic or network. Its only images are `data:` URLs: the PNG of the element in the Confirm card, made by the main process.
 - **Three tiers:** each request goes to the first one that can handle it.
   1. **Instant commands:** exact phrases in `src/quick.ts`, no model.
   2. **On-device model:** Apple's Foundation Models through `out/harvey-brain` (built from `native/brain.swift`), started at launch and prewarmed at launch, on New chat and when listening starts. It gets `open_app`, `set_volume`, `browser_open` (bare domains get `https://`) and `hand_off`; the tools still run in Harvey's code. It keeps the last six exchanges, including instant commands, and forgets them on New chat.
@@ -114,6 +116,7 @@ Grok Build can work inside three apps: **JW Library**, **Music** and **Finder**.
 - **Hands:** ten custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `app_snapshot`, `app_press`, `app_type`, `app_key`, `open_app` and `set_volume`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell.
 - **App control:** each `app_*` call runs `out/harvey-apps` (built from `native/apps.swift`) once, with one JSON request as its argument and one JSON reply. A ref is the element's child-index path from the app's focused window; `src/apps.ts` keeps the path, role and label from the last snapshot, and the helper walks the path again and compares them (and the window title) before acting. The helper checks the app's bundle identifier against its own list (`org.jw.jwlibrary`, `com.apple.Music`, `com.apple.finder`). Tables report only their visible rows, and snapshots stop at 100 controls and 3,000 characters of text.
 - **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts` and `src/apps.ts` ask before acting. The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
+- **Confirm card:** on web pages Harvey scrolls the element into view, outlines it in amber (removed after your answer or on Stop), and takes a PNG of it with a little margin (at most 480×200). It reads the surrounding dialog or form: recipients from Gmail-style chips (`email` and `data-hovercard-id` attributes) and To, Cc and Bcc fields, and up to 200 characters of visible text, which never includes field values; sensitive fields are skipped and numbers of six or more digits show as •••. For app presses there is no picture: the card names the app, window, control role and label.
 - **Instant commands:** `src/quick.ts` matches volume, mute, unmute and open-app phrases and runs them directly. An app counts as installed if it's in `/Applications`, `/System/Applications`, `/System/Applications/Utilities` or `~/Applications`.
 - **On-device helper:** one long-running process speaking JSON lines on stdin/stdout. Tool calls come back to Harvey, and tool errors return to the model as text. If the helper is missing or stops, Harvey uses Grok Build, shows the fix once, and restarts the helper on the next request.
 - **Listening:** each mic session spawns `out/harvey-listen` (built from `native/listen.swift`). It reports `listening` only once the input carries real sound, streams every recognizer result as a JSON line, and finalizes and exits when Harvey closes its stdin. `src/listen.ts` joins the finalized segments and decides when you've finished. `out/harvey-listen file.aiff` plays a recording through the same path in real time.
@@ -140,7 +143,7 @@ Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, X
   ```
 
   Keep `--use-mock-keychain`: Harvey's Chrome (Playwright's default) encrypts cookies with Chrome's fixed test key instead of your Keychain, so a session saved without the flag is invisible to Harvey. It also means anything that can read your user files can reuse that session; keep FileVault on.
-- **“Could not register Option+H” (or Option+J):** another app owns the shortcut. Use the window, the mic button, or Siri, or free the shortcut.
+- **“Could not register Option+H” (or Option+J, Option+Escape):** another app owns the shortcut. Use the window, the mic button, the Stop button, or Siri, or free the shortcut.
 - **Siri says Harvey is not running:** start it with `npm start`. The Shortcut doesn't launch Harvey.
 - **“Could not read … settings.json”:** delete the file and pick a model again.
 - **First start is slow or Electron is missing:** `npm install --ignore-scripts` skips Electron's download, so the first `npm start` fetches it. If that fails, follow the fix Electron prints.
@@ -179,14 +182,15 @@ out/harvey-apps '{"command":"snapshot","app":"Music"}'
 ```
 
 ```text
-src/main.ts          Window, Option+H/Option+J, Siri socket, voice state, IPC, settings
+src/main.ts          Window, Option+H/Option+J/Option+Escape, Siri socket, voice state, IPC, settings
 src/agent.ts         Grok Build session, model list, Harvey's ten tools
-src/browser.ts       Playwright Chrome profile: open, snapshot, click, type
+src/browser.ts       Playwright Chrome profile: open, snapshot, click, type; Confirm card target and outline
 src/apps.ts          JW Library, Music and Finder through the app helper: snapshot refs, press, type, key
 src/gate.ts          Final-action, sensitive-field and voice-approval rules (pure)
 src/quick.ts         Instant local commands (volume, mute, open app)
 src/mac.ts           open -a and osascript volume via execFile
-src/listen.ts        Mic sessions: joins recognizer segments, decides when you've finished; yes/no reply parsing
+src/listen.ts        Mic sessions: joins recognizer segments, decides when you've finished; yes/no and stop parsing
+src/stop.ts          What Stop ends (Stop button, Option+Escape, spoken stop)
 src/brain.ts         On-device model through the brain helper; routing to Grok Build
 src/speech.ts        /usr/bin/say wrapper and spoken-reply trimming
 src/preload.ts       Bridge between the window and the main process

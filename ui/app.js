@@ -7,6 +7,9 @@ const statusEl = document.getElementById('status');
 const statusText = document.getElementById('status-text');
 const confirmEl = document.getElementById('confirm');
 const confirmText = document.getElementById('confirm-text');
+const confirmImage = document.getElementById('confirm-image');
+const confirmPlace = document.getElementById('confirm-place');
+const confirmContext = document.getElementById('confirm-context');
 const confirmHint = document.getElementById('confirm-hint');
 const robotEl = document.getElementById('robot');
 const composerEl = document.getElementById('composer');
@@ -148,9 +151,8 @@ function updateCard(el, card, cardStatus, open) {
   if (open) syncItems(body, card.items);
 }
 
-function render(follow) {
+function render() {
   const state = latest;
-  const atBottom = stackEl.scrollHeight - stackEl.scrollTop - stackEl.clientHeight < 24;
   const cards = buildCards(state.thread || []);
   if (cards.length < cardsEl.children.length) expanded.clear();
   while (cardsEl.children.length > cards.length) cardsEl.lastElementChild.remove();
@@ -160,7 +162,26 @@ function render(follow) {
   });
   setText(statusText, state.status || '');
   statusEl.hidden = !state.status || (cards.length > 0 && QUIET_STATUSES.has(state.status));
-  if (follow && atBottom) stackEl.scrollTop = stackEl.scrollHeight;
+}
+
+function setDetail(el, text) {
+  setText(el, text);
+  el.hidden = !text;
+}
+
+/** The image is a PNG data URL made by the main process; the CSP allows no other image source. */
+function renderConfirm(request) {
+  const { message = '', place = '', context = '', image = '' } = request || {};
+  confirmEl.hidden = !request;
+  setText(confirmText, message);
+  setDetail(confirmPlace, place);
+  setDetail(confirmContext, context);
+  const src = image.startsWith('data:image/png;base64,') ? image : '';
+  if ((confirmImage.getAttribute('src') || '') !== src) {
+    if (src) confirmImage.setAttribute('src', src);
+    else confirmImage.removeAttribute('src');
+  }
+  confirmImage.hidden = !src;
 }
 
 function renderModels(models, modelId) {
@@ -189,14 +210,15 @@ function setMenu(open) {
 
 function applyState(state) {
   const wasListening = listening;
+  // Measured before anything changes: the confirmation card and its hint shrink the stack too.
+  const atBottom = stackEl.scrollHeight - stackEl.scrollTop - stackEl.clientHeight < 24;
   latest = state;
   busy = !!state.busy;
   listening = state.voice === 'starting' || state.voice === 'listening';
   // Cues that invite speech wait until the helper reports real sound.
   const hearing = state.voice === 'listening';
-  render(true);
-  confirmEl.hidden = !state.pendingConfirm;
-  setText(confirmText, state.pendingConfirm || '');
+  render();
+  renderConfirm(state.pendingConfirm);
   confirmHint.hidden = !(hearing && state.pendingConfirm);
   setText(confirmHint, state.confirmByVoice ? 'Listening… say yes or no.' : 'Listening… say cancel, or click Confirm.');
   robotEl.dataset.state = hearing ? 'listening' : state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
@@ -212,7 +234,7 @@ function applyState(state) {
   micEl.classList.toggle('starting', state.voice === 'starting');
   micEl.setAttribute('aria-pressed', String(listening));
   micEl.setAttribute('aria-label', listening ? 'Send what you said' : 'Talk to Harvey');
-  micEl.disabled = !state.voiceSupported || (busy && !state.pendingConfirm);
+  micEl.disabled = !state.voiceSupported;
   inputEl.disabled = busy && !listening;
   inputEl.readOnly = listening;
   inputEl.placeholder = PLACEHOLDERS[state.voice] || PLACEHOLDERS.off;
@@ -223,6 +245,7 @@ function applyState(state) {
     inputEl.value = '';
   }
   updateSend();
+  if (atBottom) stackEl.scrollTop = stackEl.scrollHeight;
 }
 
 composerEl.addEventListener('submit', event => {
@@ -245,7 +268,7 @@ cardsEl.addEventListener('click', event => {
   if (!head) return;
   const index = Array.prototype.indexOf.call(cardsEl.children, head.parentElement);
   if (!expanded.delete(index)) expanded.add(index);
-  render(false);
+  render();
 });
 
 menuButton.addEventListener('click', () => setMenu(menuEl.hidden));
@@ -269,6 +292,8 @@ modelEl.addEventListener('change', () => harvey.setModel(modelEl.value));
 speakEl.addEventListener('change', () => harvey.setSpeak(speakEl.checked));
 conversationEl.addEventListener('change', () => harvey.setConversation(conversationEl.checked));
 micEl.addEventListener('click', () => harvey.listen());
+// The image takes its height only once decoded, after applyState kept the stack at the bottom.
+confirmImage.addEventListener('load', () => { stackEl.scrollTop = stackEl.scrollHeight; });
 document.getElementById('confirm-yes').addEventListener('click', () => harvey.confirm(true));
 document.getElementById('confirm-no').addEventListener('click', () => harvey.confirm(false));
 

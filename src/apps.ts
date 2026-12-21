@@ -119,7 +119,9 @@ export class HarveyApps {
     if (needsClickConfirmation(target.label)) {
       const ok = await this.confirm({
         message: 'Confirm pressing "' + target.label + '" in ' + target.app + '? This looks like a final action.',
-        voiceApproval: voiceMayApprove(target.label)
+        voiceApproval: voiceMayApprove(target.label),
+        place: target.window && target.window !== target.app ? target.app + ' · ' + target.window : target.app,
+        context: target.role.replace(/^AX/, '') + ' “' + target.label + '”'
       });
       if (!ok) return 'Press cancelled by user: ' + target.label;
     }

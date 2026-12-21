@@ -250,10 +250,41 @@ button { cursor: default; }
 
 .confirm-text {
   margin: 4px 0 12px;
-  color: var(--muted);
   white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
+}
+
+.confirm-image {
+  display: block;
+  max-width: 100%;
+  max-height: 120px;
+  margin: 0 auto 10px;
+  border: 1px solid var(--glass-line);
+  border-radius: 12px;
+}
+
+.confirm-detail {
+  margin: -6px 0 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+  word-break: break-word;
+  user-select: text;
+}
+
+.confirm-detail + .confirm-detail { margin-top: -10px; }
+
+.confirm-place {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.confirm-context {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .confirm-hint {

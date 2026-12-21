@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Running late - Harvey Mail Fixture</title>
+</head>
+<body>
+  <h1>Mail fixture</h1>
+  <p>A local page shaped like a webmail compose dialog. Never a real mail service.</p>
+  <div style="height: 1600px"></div>
+  <div role="dialog" aria-label="New Message">
+    <h2>New Message</h2>
+    <div>To
+      <div role="option" data-hovercard-id="abcdxx@example.com"><span email="abcdxx@example.com">abcdxx@example.com</span></div>
+      <input aria-label="To recipients">
+    </div>
+    <label>Cc <input name="cc" value="Boss &lt;boss@example.com&gt;"></label>
+    <input name="subjectbox" placeholder="Subject" value="Running late">
+    <div contenteditable="true" aria-label="Message Body">Hi, I'll be 10 minutes late.</div>
+    <div role="button" id="send" aria-label="Send (⌘Enter)" style="display: inline-block; padding: 8px 20px; box-shadow: rgb(0, 0, 0) 0px 1px 2px;">Send</div>
+  </div>
+  <div id="status">idle</div>
+  <script>
+    document.getElementById('send').onclick = () => { document.getElementById('status').textContent = 'sent'; };
+  </script>
+</body>
+</html>

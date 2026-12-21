@@ -75,6 +75,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 ## Voice
 
 - **Spoken replies:** requests made by voice (mic, Option+J, Siri) always get a spoken reply: the final answer, cut at a sentence end around 400 characters. Typed requests are spoken only when **Speak** is on.
+- **Spoken progress:** during those same requests, Harvey also says each short update it writes before acting, such as “I'll open JW Library and look for the 2020 convention.” It skips an update while it is still talking, and stays quiet while the mic is open or a confirmation is waiting.
 - **Interrupt:** tapping the mic or pressing **Option+J** while Harvey is speaking stops the speech and starts listening.
 - **Stop by voice:** while Harvey works or talks, tap the mic or press **Option+J** and say only “stop”, “stop it”, “cancel” or “never mind”. Anything longer is a request. If the mic is still open when a reply is ready, Harvey shows it without speaking.
 - **Pauses:** pauses of about 2 seconds are fine, and longer ones after words like “to”, “and”, “at”, “dot”, a comma, or half an address. Listening also ends after 8 seconds without speech (the **Conversation** window) or after a minute in total.

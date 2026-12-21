@@ -55,6 +55,8 @@ export interface ModelChoice {
 export interface AgentCallbacks {
   readonly onText?: (text: string) => void;
   readonly onStep?: (step: string) => void;
+  /** A tool call starts, so the text before it was a progress update rather than the answer. */
+  readonly onToolStart?: () => void;
   readonly confirm: ConfirmFn;
 }
 
@@ -248,8 +250,10 @@ function handleEvent(event: SDKMessage, callbacks: AgentCallbacks): void {
       }
       return;
     case 'tool_call':
-      if (event.status === 'running') callbacks.onStep?.('Running ' + event.name + '…');
-      else if (event.status === 'completed') callbacks.onStep?.('Finished ' + event.name);
+      if (event.status === 'running') {
+        callbacks.onToolStart?.();
+        callbacks.onStep?.('Running ' + event.name + '…');
+      } else if (event.status === 'completed') callbacks.onStep?.('Finished ' + event.name);
       else if (event.status === 'error') callbacks.onStep?.('Tool error: ' + event.name);
       return;
     case 'status':

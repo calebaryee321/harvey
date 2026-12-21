@@ -20,6 +20,10 @@ export class LocalSpeech {
 
   constructor(private readonly start: typeof spawn = spawn) {}
 
+  get speaking(): boolean {
+    return this.active !== undefined;
+  }
+
   stop(): void {
     const current = this.active;
     this.active = undefined;

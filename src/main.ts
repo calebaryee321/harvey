@@ -111,6 +111,17 @@ function publish(): void {
   window?.webContents.send('harvey:state', state);
 }
 
+/**
+ * Says the update Harvey just wrote before acting. Skipped while it is still talking (no backlog, no cut-off sentences),
+ * while the mic is open (it would hear itself) and while a confirmation waits. The answer is spoken when the task ends.
+ */
+function speakProgress(): void {
+  const last = thread[thread.length - 1];
+  if (last?.kind !== 'assistant' || !(voiceTurn || speak) || !speech.supported) return;
+  if (voice !== 'off' || pendingConfirm || speech.speaking) return;
+  speech.speak(spokenReply(last.text));
+}
+
 function speakThen(text: string, next: () => void): void {
   speech.speak(text, message => {
     if (!message) {
@@ -277,7 +288,8 @@ async function ensureSession(): Promise<HarveySession> {
     session = new HarveySession(current, choice.selection, {
       confirm: askConfirm,
       onText: text => push('assistant', text),
-      onStep: step => push('step', step)
+      onStep: step => push('step', step),
+      onToolStart: speakProgress
     }, browser, apps, terminal);
   } else {
     session.setModel(choice.selection);

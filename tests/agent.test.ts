@@ -191,6 +191,27 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
   assert.equal(run.cancelled, 0);
 });
 
+test('the text written before a tool call is reported as a progress update', async () => {
+  const toolStart = event({ type: 'tool_call', call_id: 'call-1', name: 'mcp', status: 'running', args: {} });
+  const run = new FakeRun([ready, text('Opening JW Library.'), toolStart, text('It is playing.')], { status: 'finished' });
+  const { sdk } = fakeSdk(run);
+  const seen: string[] = [];
+  const session = new HarveySession(sdk, { id: 'model-a' }, {
+    confirm: async () => true,
+    onText: chunk => seen.push('text: ' + chunk),
+    onStep: step => seen.push('step: ' + step),
+    onToolStart: () => seen.push('tool start')
+  }, new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-agent-progress-' + Date.now()), confirm: async () => true }));
+
+  try {
+    await session.send('Play something');
+  } finally {
+    await session.dispose();
+  }
+
+  assert.deepEqual(seen, ['text: Opening JW Library.', 'tool start', 'step: Running mcp…', 'text: It is playing.']);
+});
+
 test('follow-up turns reuse one agent and send the current model each time', async () => {
   const { sdk, seen } = fakeSdk(new FakeRun([ready, text('ok')], { status: 'finished' }));
   const session = new HarveySession(

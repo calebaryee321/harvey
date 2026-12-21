@@ -1,0 +1,228 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AgentOptions, ModelListItem, RunResult, SDKMessage } from '@cursor/sdk';
+import {
+  HarveyError,
+  HarveySession,
+  createHarveyTools,
+  listModels,
+  requireNode,
+  type HarveyRun,
+  type HarveySdk
+} from '../src/agent';
+import { HarveyBrowser } from '../src/browser';
+
+const event = (fields: object) => ({ agent_id: 'agent-1', run_id: 'run-1', ...fields }) as unknown as SDKMessage;
+const text = (value: string) => event({
+  type: 'assistant',
+  message: { role: 'assistant', content: [{ type: 'text', text: value }] }
+});
+const ready = event({ type: 'system', subtype: 'init', tools: [] });
+
+class FakeRun implements HarveyRun {
+  status = 'running';
+  cancelled = 0;
+
+  constructor(private readonly events: SDKMessage[], private readonly outcome: Omit<RunResult, 'id'>) {}
+
+  async *stream(): AsyncGenerator<SDKMessage> {
+    for (const item of this.events) {
+      if (this.status !== 'running') return;
+      yield item;
+    }
+  }
+
+  async wait(): Promise<RunResult> {
+    if (this.status === 'running') this.status = this.outcome.status;
+    return { id: 'run-1', ...this.outcome, status: this.status as RunResult['status'] };
+  }
+
+  async cancel(): Promise<void> {
+    this.cancelled++;
+    this.status = 'cancelled';
+  }
+}
+
+function fakeSdk(run: FakeRun, catalog: ModelListItem[] = [{ id: 'model-a', displayName: 'Model A' }], status = 'logged-in') {
+  const seen = {
+    listed: 0,
+    options: [] as AgentOptions[],
+    prompts: [] as string[],
+    folderDuringRun: false,
+    disposed: 0
+  };
+  const sdk: HarveySdk = {
+    Agent: {
+      create: async options => {
+        seen.options.push(options);
+        seen.folderDuringRun = existsSync(options.local!.cwd!);
+        return {
+          send: async prompt => {
+            seen.prompts.push(prompt);
+            return run;
+          },
+          [Symbol.asyncDispose]: async () => { seen.disposed++; }
+        };
+      }
+    },
+    Cursor: {
+      auth: {
+        status: async () => ({ status }),
+        login: async () => ({ email: 'user@example.com' }),
+        logout: async () => undefined
+      },
+      models: {
+        list: async () => {
+          seen.listed++;
+          return catalog;
+        }
+      }
+    },
+    JsonlLocalAgentStore: class {
+      constructor(readonly rootDir: string) {}
+    } as unknown as HarveySdk['JsonlLocalAgentStore']
+  };
+  return { sdk, seen };
+}
+
+test('signed out, model list explains how to sign in', async () => {
+  const { sdk, seen } = fakeSdk(new FakeRun([], { status: 'finished' }), undefined, 'logged-out');
+  await assert.rejects(
+    () => listModels(sdk),
+    (error: Error) => error instanceof HarveyError && /Sign in to Grok Build/.test(error.message)
+  );
+  assert.equal(seen.listed, 0);
+});
+
+test('every model and variant becomes a picker choice', async () => {
+  const { sdk } = fakeSdk(new FakeRun([], { status: 'finished' }), [
+    { id: 'model-a', displayName: 'Model A' },
+    {
+      id: 'model-b',
+      displayName: 'Model B',
+      variants: [
+        { displayName: 'High', params: [{ id: 'effort', value: 'high' }] },
+        { displayName: 'Max', params: [{ id: 'effort', value: 'max' }] }
+      ]
+    }
+  ]);
+  const models = await listModels(sdk);
+  assert.deepEqual(models.map(model => [model.id, model.name]), [
+    ['model-a', 'Model A'],
+    ['model-b · High', 'Model B · High'],
+    ['model-b · Max', 'Model B · Max']
+  ]);
+});
+
+test('a turn runs with tools [], retries off, Harvey custom tools, then removes the folder', async () => {
+  const run = new FakeRun([ready, text('Opened the page.')], { status: 'finished' });
+  const { sdk, seen } = fakeSdk(run);
+  const steps: string[] = [];
+  const texts: string[] = [];
+  const session = new HarveySession(
+    sdk,
+    { id: 'model-a' },
+    {
+      confirm: async () => true,
+      onStep: step => steps.push(step),
+      onText: chunk => texts.push(chunk)
+    },
+    new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-agent-unused-' + Date.now()), confirm: async () => true })
+  );
+
+  try {
+    await session.send('Open example.com');
+  } finally {
+    await session.dispose();
+  }
+
+  assert.deepEqual(texts, ['Opened the page.']);
+  assert.deepEqual(seen.prompts, ['Open example.com']);
+  const [options] = seen.options;
+  const folder = options.local!.cwd!;
+  assert.deepEqual(options.tools, []);
+  assert.equal(options.local!.enableAgentRetries, false);
+  assert.ok(options.local!.customTools);
+  assert.deepEqual(Object.keys(options.local!.customTools!).sort(), [
+    'browser_click',
+    'browser_open',
+    'browser_snapshot',
+    'browser_type',
+    'open_app',
+    'set_volume'
+  ]);
+  assert.ok(folder.startsWith(join(tmpdir(), 'harvey-grok-build-')), folder);
+  assert.equal(seen.folderDuringRun, true);
+  assert.equal(existsSync(folder), false);
+  assert.equal(seen.disposed, 1);
+  assert.equal(run.cancelled, 0);
+});
+
+test('Stop cancels the running Grok Build turn', async () => {
+  const run = new FakeRun([ready, text('first'), text('second')], { status: 'finished' });
+  const { sdk, seen } = fakeSdk(run);
+  const texts: string[] = [];
+  const session = new HarveySession(
+    sdk,
+    { id: 'model-a' },
+    {
+      confirm: async () => true,
+      onText: chunk => {
+        texts.push(chunk);
+        void session.stop();
+      }
+    },
+    new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-agent-stop-' + Date.now()), confirm: async () => true })
+  );
+
+  try {
+    await session.send('prompt');
+  } finally {
+    await session.dispose();
+  }
+
+  assert.deepEqual(texts, ['first']);
+  assert.ok(run.cancelled >= 1);
+  assert.equal(seen.disposed, 1);
+  assert.equal(existsSync(seen.options[0].local!.cwd!), false);
+});
+
+test('New chat disposes the agent and deletes the temporary folder', async () => {
+  const run = new FakeRun([ready, text('hi')], { status: 'finished' });
+  const { sdk, seen } = fakeSdk(run);
+  const session = new HarveySession(
+    sdk,
+    { id: 'model-a' },
+    { confirm: async () => true },
+    new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-agent-new-' + Date.now()), confirm: async () => true })
+  );
+
+  await session.send('hello');
+  const folder = seen.options[0].local!.cwd!;
+  assert.equal(existsSync(folder), true);
+  await session.newChat();
+  assert.equal(seen.disposed, 1);
+  assert.equal(existsSync(folder), false);
+  await session.dispose();
+});
+
+test('createHarveyTools exposes the six Harvey tools', () => {
+  const browser = new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-tools-' + Date.now()), confirm: async () => true });
+  const tools = createHarveyTools(browser);
+  assert.deepEqual(Object.keys(tools).sort(), [
+    'browser_click',
+    'browser_open',
+    'browser_snapshot',
+    'browser_type',
+    'open_app',
+    'set_volume'
+  ]);
+});
+
+test('the SDK is refused on Node older than 22.13', () => {
+  for (const version of ['20.18.1', '22.12.0']) assert.throws(() => requireNode(version), HarveyError, version);
+  for (const version of ['22.13.0', '24.22.3']) assert.doesNotThrow(() => requireNode(version), version);
+});

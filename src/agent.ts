@@ -1,0 +1,299 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type {
+  AgentOptions,
+  ModelListItem,
+  ModelSelection,
+  RunResult,
+  SDKCustomTool,
+  SDKJsonValue,
+  SDKMessage
+} from '@cursor/sdk';
+import { HarveyBrowser, formatSnapshot, type ConfirmFn } from './browser';
+import { openApp, setVolume } from './mac';
+
+/** A failure whose message is written for the user. */
+export class HarveyError extends Error {}
+
+export interface HarveyRun {
+  readonly status: string;
+  stream(): AsyncIterable<SDKMessage>;
+  wait(): Promise<RunResult>;
+  cancel(): Promise<void>;
+}
+
+export interface HarveyAgentHandle {
+  send(message: string): Promise<HarveyRun>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+
+/** The part of @cursor/sdk that Harvey uses, so offline tests can supply a fake. */
+export interface HarveySdk {
+  readonly Agent: {
+    create(options: AgentOptions): Promise<HarveyAgentHandle>;
+  };
+  readonly Cursor: {
+    readonly auth: {
+      status(): Promise<{ status: string }>;
+      login(options?: { apiKeyName?: string }): Promise<{ email?: string }>;
+      logout(): Promise<void>;
+    };
+    readonly models: { list(): Promise<readonly ModelListItem[]> };
+  };
+  readonly JsonlLocalAgentStore: new (rootDir: string) => NonNullable<NonNullable<AgentOptions['local']>['store']>;
+}
+
+export interface ModelChoice {
+  readonly id: string;
+  readonly name: string;
+  readonly selection: ModelSelection;
+}
+
+export interface AgentCallbacks {
+  readonly onText?: (text: string) => void;
+  readonly onStep?: (step: string) => void;
+  readonly confirm: ConfirmFn;
+}
+
+const SYSTEM_PROMPT = [
+  'You are Harvey, a personal macOS desktop assistant.',
+  'Use only the provided custom tools: browser_open, browser_snapshot, browser_click, browser_type, open_app, set_volume.',
+  'You cannot run shell commands, read the user screen outside Harvey Chrome, or type passwords or card details.',
+  'Before buying, paying, ordering, sending, deleting, submitting, booking, transferring or unsubscribing, Harvey will ask the user to confirm in the app — do not try to bypass that.',
+  'Prefer short spoken-friendly updates. After finishing, summarize what you did in plain text.'
+].join(' ');
+
+/** @cursor/sdk 1.6.1 requires Node.js 22.13 or later. */
+export function requireNode(version: string): void {
+  const [major, minor] = version.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 13)) {
+    throw new HarveyError('Grok Build needs Node.js 22.13 or later. This process runs ' + version + '.');
+  }
+}
+
+export async function listModels(sdk: HarveySdk): Promise<ModelChoice[]> {
+  if ((await sdk.Cursor.auth.status()).status !== 'logged-in') {
+    throw new HarveyError('Grok Build is not signed in. Use Sign in to Grok Build first.');
+  }
+  return (await sdk.Cursor.models.list()).flatMap(item => item.variants?.length
+    ? item.variants.map(variant => ({
+      id: item.id + ' · ' + variant.displayName,
+      name: item.displayName + ' · ' + variant.displayName,
+      selection: { id: item.id, params: variant.params }
+    }))
+    : [{ id: item.id, name: item.displayName, selection: { id: item.id } }]);
+}
+
+function asString(value: SDKJsonValue | undefined, field: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new HarveyError(field + ' must be a non-empty string.');
+  return value;
+}
+
+export function createHarveyTools(browser: HarveyBrowser): Record<string, SDKCustomTool> {
+  return {
+    browser_open: {
+      description: 'Open an http or https URL in Harvey\'s Chrome window.',
+      inputSchema: {
+        type: 'object',
+        properties: { url: { type: 'string', description: 'http or https URL' } },
+        required: ['url']
+      },
+      execute: async args => browser.open(asString(args.url, 'url'))
+    },
+    browser_snapshot: {
+      description: 'Read the current page title, URL, interactive elements with refs, and visible text.',
+      inputSchema: { type: 'object', properties: {} },
+      execute: async () => formatSnapshot(await browser.snapshot())
+    },
+    browser_click: {
+      description: 'Click an element by ref from the latest browser_snapshot. Final actions ask the user first.',
+      inputSchema: {
+        type: 'object',
+        properties: { ref: { type: 'string', description: 'Element ref such as e3' } },
+        required: ['ref']
+      },
+      execute: async args => browser.click(asString(args.ref, 'ref'))
+    },
+    browser_type: {
+      description: 'Type into an element by ref. Refuses password and payment fields. Optional Enter submit.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: { type: 'string' },
+          text: { type: 'string' },
+          submit: { type: 'boolean', description: 'Press Enter after typing' }
+        },
+        required: ['ref', 'text']
+      },
+      execute: async args => {
+        const submit = args.submit === true;
+        return browser.type(asString(args.ref, 'ref'), asString(args.text, 'text'), submit);
+      }
+    },
+    open_app: {
+      description: 'Open a macOS application by name (for example Safari or Music).',
+      inputSchema: {
+        type: 'object',
+        properties: { name: { type: 'string' } },
+        required: ['name']
+      },
+      execute: async args => openApp(asString(args.name, 'name'))
+    },
+    set_volume: {
+      description: 'Set system volume 0-100, or pass mute as the string "mute".',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          level: {
+            description: 'Integer 0-100, or the string "mute"',
+            oneOf: [{ type: 'integer', minimum: 0, maximum: 100 }, { type: 'string', const: 'mute' }]
+          }
+        },
+        required: ['level']
+      },
+      execute: async args => {
+        const level = args.level;
+        if (level === 'mute') return setVolume('mute');
+        if (typeof level === 'number') return setVolume(level);
+        throw new HarveyError('set_volume level must be an integer 0-100 or "mute".');
+      }
+    }
+  };
+}
+
+function handleEvent(event: SDKMessage, callbacks: AgentCallbacks): void {
+  switch (event.type) {
+    case 'assistant':
+      for (const block of event.message.content) {
+        if (block.type === 'text' && block.text) callbacks.onText?.(block.text);
+        if (block.type === 'tool_use') callbacks.onStep?.('Using ' + block.name + '…');
+      }
+      return;
+    case 'tool_call':
+      if (event.status === 'running') callbacks.onStep?.('Running ' + event.name + '…');
+      else if (event.status === 'completed') callbacks.onStep?.('Finished ' + event.name);
+      else if (event.status === 'error') callbacks.onStep?.('Tool error: ' + event.name);
+      return;
+    case 'status':
+      if (event.message) callbacks.onStep?.(event.message);
+      return;
+    case 'task':
+      if (event.text) callbacks.onStep?.(event.text);
+      return;
+    default:
+      return;
+  }
+}
+
+/** One Grok Build chat backed by a throwaway local folder and Harvey custom tools. */
+export class HarveySession {
+  private dir?: string;
+  private agent?: HarveyAgentHandle;
+  private run?: HarveyRun;
+  private readonly browser: HarveyBrowser;
+  private model: ModelSelection;
+
+  constructor(
+    private readonly sdk: HarveySdk,
+    model: ModelSelection,
+    private readonly callbacks: AgentCallbacks,
+    browser?: HarveyBrowser
+  ) {
+    this.model = model;
+    this.browser = browser ?? new HarveyBrowser({ confirm: callbacks.confirm });
+  }
+
+  setModel(model: ModelSelection): void {
+    this.model = model;
+  }
+
+  async ensureAgent(): Promise<HarveyAgentHandle> {
+    if (this.agent) return this.agent;
+    requireNode(process.versions.node);
+    this.dir = mkdtempSync(join(tmpdir(), 'harvey-grok-build-'));
+    this.agent = await this.sdk.Agent.create({
+      model: this.model,
+      tools: [],
+      systemPrompt: SYSTEM_PROMPT,
+      local: {
+        cwd: this.dir,
+        store: new this.sdk.JsonlLocalAgentStore(this.dir),
+        enableAgentRetries: false,
+        customTools: createHarveyTools(this.browser)
+      }
+    });
+    return this.agent;
+  }
+
+  async send(prompt: string): Promise<void> {
+    const text = prompt.trim();
+    if (!text) throw new HarveyError('Message is empty.');
+    if (this.run?.status === 'running') throw new HarveyError('Harvey is already working. Press Stop first.');
+
+    // Recreate the agent when the model changes between turns.
+    if (this.agent) {
+      await this.disposeAgentOnly();
+    }
+    const agent = await this.ensureAgent();
+    const run = await agent.send(text);
+    this.run = run;
+    try {
+      for await (const event of run.stream()) {
+        handleEvent(event, this.callbacks);
+      }
+      const result = await run.wait();
+      if (result.status === 'error') {
+        throw new HarveyError('Grok Build could not complete the request. ' + (result.error?.message ?? 'Check your plan and usage.'));
+      }
+    } finally {
+      if (run.status === 'running') await run.cancel();
+      this.run = undefined;
+    }
+  }
+
+  async stop(): Promise<void> {
+    const run = this.run;
+    if (run && run.status === 'running') await run.cancel();
+  }
+
+  async newChat(): Promise<void> {
+    await this.stop();
+    await this.dispose();
+  }
+
+  async dispose(): Promise<void> {
+    await this.disposeAgentOnly();
+    await this.browser.close();
+  }
+
+  private async disposeAgentOnly(): Promise<void> {
+    const agent = this.agent;
+    const dir = this.dir;
+    this.agent = undefined;
+    this.dir = undefined;
+    this.run = undefined;
+    if (agent) await agent[Symbol.asyncDispose]();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export async function signIn(sdk: HarveySdk): Promise<string> {
+  const result = await sdk.Cursor.auth.login({ apiKeyName: 'Harvey' });
+  return result.email ? 'Signed in as ' + result.email : 'Signed in to Grok Build.';
+}
+
+export async function signOut(sdk: HarveySdk): Promise<string> {
+  await sdk.Cursor.auth.logout();
+  return 'Signed out of Grok Build.';
+}
+
+export async function authStatus(sdk: HarveySdk): Promise<string> {
+  return (await sdk.Cursor.auth.status()).status;
+}
+
+/** Load the real @cursor/sdk module. */
+export async function loadSdk(): Promise<HarveySdk> {
+  requireNode(process.versions.node);
+  return await import('@cursor/sdk') as unknown as HarveySdk;
+}

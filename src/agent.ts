@@ -214,7 +214,8 @@ export class HarveySession {
     this.dir = mkdtempSync(join(tmpdir(), 'harvey-grok-build-'));
     this.agent = await this.sdk.Agent.create({
       model: this.model,
-      tools: [],
+      // Only the MCP family (Harvey customTools). Empty [] would block custom tools too.
+      tools: ['mcp'],
       systemPrompt: SYSTEM_PROMPT,
       local: {
         cwd: this.dir,

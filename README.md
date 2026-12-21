@@ -52,6 +52,7 @@ npm start
 - Click final actions (buy, place order, pay, send, delete, submit, book, transfer, unsubscribe, …) without your Confirm
 - Run terminal commands or see your screen outside its Chrome window
 - Log in or pay for you
+- Use built-in shell/file tools (SDK `tools: ['mcp']` only exposes Harvey’s custom tools)
 - Replay a failed turn (`enableAgentRetries: false`) so a confirm cannot double-fire from a retry
 
 “Add to Cart” and “Proceed to checkout” are treated as intermediate and do not ask. “Place your order” / “Buy Now” do.

@@ -117,7 +117,7 @@ test('every model and variant becomes a picker choice', async () => {
   ]);
 });
 
-test('a turn runs with tools [], retries off, Harvey custom tools, then removes the folder', async () => {
+test('a turn runs with tools [mcp], retries off, Harvey custom tools, then removes the folder', async () => {
   const run = new FakeRun([ready, text('Opened the page.')], { status: 'finished' });
   const { sdk, seen } = fakeSdk(run);
   const steps: string[] = [];
@@ -143,7 +143,7 @@ test('a turn runs with tools [], retries off, Harvey custom tools, then removes 
   assert.deepEqual(seen.prompts, ['Open example.com']);
   const [options] = seen.options;
   const folder = options.local!.cwd!;
-  assert.deepEqual(options.tools, []);
+  assert.deepEqual(options.tools, ['mcp']);
   assert.equal(options.local!.enableAgentRetries, false);
   assert.ok(options.local!.customTools);
   assert.deepEqual(Object.keys(options.local!.customTools!).sort(), [

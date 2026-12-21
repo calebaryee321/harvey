@@ -6,7 +6,7 @@
   "main": "out/src/main.js",
   "scripts": {
     "build": "tsc -p . && npm run build:native",
-    "build:native": "xcrun swiftc -O -swift-version 5 native/listen.swift -o out/harvey-listen && xcrun swiftc -O -swift-version 5 native/brain.swift -o out/harvey-brain",
+    "build:native": "xcrun swiftc -O -swift-version 5 native/listen.swift -o out/harvey-listen && xcrun swiftc -O -swift-version 5 native/brain.swift -o out/harvey-brain && xcrun swiftc -O -swift-version 5 native/apps.swift -o out/harvey-apps",
     "start": "npm run build && electron .",
     "test": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\" && npm run build && node --test --test-timeout=20000 \"out/tests/*.test.js\""
   },

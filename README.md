@@ -1,6 +1,6 @@
 # Harvey
 
-Personal macOS voice desktop agent. Call it with **Option+H**, **Option+J** (talk), or **“Hey Siri, Harvey”** and ask in plain English. Quick requests run on Apple's on-device model; bigger jobs go to your Grok Build models, which drive Harvey's own Chrome window. It opens apps, sets the volume, talks back, and always asks before buying, sending, deleting, or submitting anything.
+Personal macOS voice desktop agent. Call it with **Option+H**, **Option+J** (talk), or **“Hey Siri, Harvey”** and ask in plain English. Quick requests run on Apple's on-device model; bigger jobs go to your Grok Build models, which drive Harvey's own Chrome window and, inside JW Library, Music and Finder, the app itself. It opens apps, sets the volume, talks back, and always asks before buying, sending, deleting, or submitting anything.
 
 Personal Mac project: not packaged or signed, and not meant for work machines.
 
@@ -24,6 +24,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 4. Click **+** → **Model** and pick a fast variant such as **Grok 4.7 Low Fast**. Harvey remembers it.
 5. Try `set volume to 30` (instant), then `a bit louder` (on-device), then press **Option+J** and say “open amazon.com and search for wireless headphones” (Grok Build). Allow microphone access for **Electron** when macOS asks.
 6. Optional: set up “Hey Siri, Harvey” with [docs/siri-shortcut.md](docs/siri-shortcut.md).
+7. Optional: to let Harvey act inside JW Library, Music and Finder, turn on **Electron** in System Settings › Privacy & Security › Accessibility (see [Mac apps](#mac-apps)).
 
 ### Daily use
 
@@ -34,8 +35,9 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 | Type (or use macOS dictation), then **Enter** | Runs the request. Each request becomes a card; click it for the full steps and reply. |
 | `set volume to 30`, `mute`, `unmute`, `open Safari` | Runs instantly on the Mac with no model turn (installed apps only). |
 | `make it louder`, `open my music app`, `go to apple.com`, `thanks` | Apple's on-device model answers in about a second. Anything bigger goes to Grok Build in the same card; each card shows **On-device** or **Grok Build** in its steps. |
+| `play the first video in the Videos section of JW Library`, `pause it` | Grok Build reads and presses inside JW Library, Music or Finder (see [Mac apps](#mac-apps)). |
 | **“Hey Siri, Harvey”** | Siri dictates on-device and hands the text to Harvey. Harvey must already be running. |
-| **Confirm** / **Cancel** | Shown before any buy, pay, send, delete, submit, book, transfer, or unsubscribe click. Nothing happens until you confirm (see [Voice](#voice) for spoken answers). |
+| **Confirm** / **Cancel** | Shown before any buy, pay, send, delete, move to Trash, submit, book, transfer, donate, free trial, or unsubscribe click. Nothing happens until you confirm (see [Voice](#voice) for spoken answers). |
 | Follow-ups | Harvey remembers the chat, so “a bit louder” works. **+** → **New chat** starts fresh. |
 | **+** → **Conversation** | After each spoken reply, Harvey listens again for about 8 seconds so you can follow up hands-free. |
 | **Stop** | The send button turns into Stop while Harvey works (also in the **+** menu). |
@@ -45,6 +47,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 
 - Open http/https pages in its own Chrome window, read them, click, and type into non-sensitive fields
 - Open a macOS app by name; set, mute, or unmute the system volume
+- Read and act inside JW Library, Music and Finder: press buttons, tabs and list rows, type into search fields, and pause or resume a video (see [Mac apps](#mac-apps))
 - Run simple commands instantly, without a model turn: “set volume to 30”, “mute”, “unmute”, “open Safari” (installed apps only; anything else goes to the model)
 - Answer everyday requests and small talk with Apple's on-device model, and hand searches, lookups and web tasks to Grok Build
 - Listen through the mic and answer out loud, including hands-free follow-ups in **Conversation** mode
@@ -55,11 +58,11 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 ## What Harvey will not do
 
 - Type into password, card number, CVV, passcode, or SSN fields
-- Click a final action (buy, place order, pay, send, delete, submit, book, transfer, unsubscribe, …) without your confirmation. A spoken “yes” counts only for send, delete, remove, or unsubscribe buttons with no money words, currency symbols, or digits; everything else needs a click on **Confirm** (see [Voice](#voice)).
-- Run terminal commands or see your screen outside its Chrome window
+- Click or press a final action (buy, place order, pay, send, delete, move to Trash, submit, book, transfer, donate, free trial, unsubscribe, …) without your confirmation. A spoken “yes” counts only for send, delete, remove, or unsubscribe buttons with no money words, currency symbols, or digits; everything else needs a click on **Confirm** (see [Voice](#voice)).
+- Run terminal commands, or see your screen outside its Chrome window and the three allowed apps
 - Log in or pay for you
-- Use the SDK's built-in shell or file tools (`tools: ['mcp']` exposes only Harvey's six tools)
-- Let the on-device model read, click or type on pages: it only gets `open_app`, `set_volume` and `browser_open`, so every confirmation-gated action goes through Grok Build
+- Use the SDK's built-in shell or file tools (`tools: ['mcp']` exposes only Harvey's ten tools)
+- Let the on-device model read, click or type on pages or in apps: it only gets `open_app`, `set_volume` and `browser_open`, so every confirmation-gated action goes through Grok Build
 - Replay a failed turn (`enableAgentRetries: false`), so a confirmation can't fire twice
 
 “Add to Cart” and “Proceed to checkout” count as intermediate steps and don't ask. “Place your order” and “Buy Now” do.
@@ -84,16 +87,33 @@ Voice setup:
 - **Bluetooth headphones (optional):** with Beats or similar, set System Settings › Sound › Input to the Mac's built-in microphone. Otherwise the headphones drop to call-quality audio while Harvey listens, and listening starts about a second later.
 - **Problems:** if listening can't start, Harvey shows a **Voice** card with the fix, for example rebuilding the helper (`npm run build`, then restart Harvey) or turning microphone access back on.
 
+## Mac apps
+
+Grok Build can work inside three apps: **JW Library**, **Music** and **Finder**. It reads the front window through macOS Accessibility, the same interface VoiceOver uses, and acts on it without moving your mouse.
+
+- **Tools:** `app_snapshot` brings the app to the front (opening it if needed) and lists its buttons, tabs, rows and fields with refs such as `a3`, plus visible text. `app_press` presses a control, `app_type` types into a field, and `app_key` sends **space** (pause or resume the video or song that is playing) or **escape** (close a player).
+- **Safety:** before each press, Harvey checks that the control still has the same place, role and label as in the last snapshot; if the window changed, the model must look again. Final actions such as **Delete**, **Move to Trash**, **Empty Trash**, **Buy**, **Subscribe**, **Accept Free Trial** or **Donate** go through the same **Confirm** card and voice rules as web pages. Harvey refuses password fields, apps outside the list, and space while a button or field has focus.
+- **Setup (once):** the first time Grok Build uses an app, macOS asks whether **Electron** may control this computer. Open System Settings › Privacy & Security › Accessibility, turn on **Electron**, then ask again. The permission belongs to `node_modules/electron`, so rebuilding Harvey keeps it; reinstalling Electron can make macOS ask again.
+- **Privacy:** while Grok Build works in an app, that app's on-screen text (video titles, song names, Finder locations) goes to Grok Build, like web pages do.
+- **Limits:**
+  - JW Library starts a video as soon as you press it, in a player with no readable controls, so Harvey pauses it with space and closes it with escape. Streaming takes a few seconds to start.
+  - JW Library's search button doesn't respond to Accessibility, so Harvey finds things through the tabs and categories (Library › Video › …) or on jw.org.
+  - Finder: Harvey switches sidebar locations (Downloads, Documents, …) and uses the toolbar, but never opens files or folders inside a window, so it can't launch an app or script from there.
+  - Music: Harvey picks sidebar views, selects songs and uses the play controls. It doesn't buy or subscribe without your click.
+  - Only the front window, and only what is on the current Space. Controls without a label are listed, but the model is told not to guess. Apps that expose little to Accessibility can't be controlled; Grok Build then uses the website instead (jw.org for JW Library).
+  - Bringing an app to the front can switch Spaces away from a full-screen window.
+
 ## How it works
 
 - **Window:** Electron, frameless, transparent and always on top (420×640). The renderer is sandboxed (`contextIsolation`, no Node, strict CSP, plain-text rendering) and never gets the mic or network.
 - **Three tiers:** each request goes to the first one that can handle it.
   1. **Instant commands:** exact phrases in `src/quick.ts`, no model.
   2. **On-device model:** Apple's Foundation Models through `out/harvey-brain` (built from `native/brain.swift`), started at launch and prewarmed at launch, on New chat and when listening starts. It gets `open_app`, `set_volume`, `browser_open` (bare domains get `https://`) and `hand_off`; the tools still run in Harvey's code. It keeps the last six exchanges, including instant commands, and forgets them on New chat.
-  3. **Grok Build:** gets the original request, once, in the same card, when the on-device model calls `hand_off` (searches, lookups such as weather, reading, clicking or typing on pages, multi-step tasks, anything it's unsure of), errors, takes over 8 seconds, fills its 4K context, answers with a refusal, or isn't available. If an on-device action already ran, Harvey reports it instead of repeating it, unless the reply claims work no local tool can do (sent, composed, ordered, …). A reply that claims an action without any tool call also goes to Grok Build.
+  3. **Grok Build:** gets the original request, once, in the same card, when the on-device model calls `hand_off` (searches, lookups such as weather, reading, clicking or typing on pages or in apps, multi-step tasks, anything it's unsure of), errors, takes over 8 seconds, fills its 4K context, answers with a refusal, or isn't available. If an on-device action already ran, Harvey reports it instead of repeating it, unless the reply claims work no local tool can do (sent, composed, ordered, played, …). A reply that claims an action without any tool call also goes to Grok Build. Requests to play, pause, resume, watch or listen skip the on-device model, which would otherwise open an app or change the volume instead.
 - **Grok Build brain:** one agent per chat through `@cursor/sdk`, in a throwaway temp folder. Harvey's instructions are written there as `AGENTS.md` (loaded with `settingSources: ['project']`), because the SDK's `systemPrompt` option is gated per account.
-- **Hands:** six custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `open_app` and `set_volume`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell.
-- **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts` asks before acting. The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
+- **Hands:** ten custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `app_snapshot`, `app_press`, `app_type`, `app_key`, `open_app` and `set_volume`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell.
+- **App control:** each `app_*` call runs `out/harvey-apps` (built from `native/apps.swift`) once, with one JSON request as its argument and one JSON reply. A ref is the element's child-index path from the app's focused window; `src/apps.ts` keeps the path, role and label from the last snapshot, and the helper walks the path again and compares them (and the window title) before acting. The helper checks the app's bundle identifier against its own list (`org.jw.jwlibrary`, `com.apple.Music`, `com.apple.finder`). Tables report only their visible rows, and snapshots stop at 100 controls and 3,000 characters of text.
+- **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts` and `src/apps.ts` ask before acting. The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
 - **Instant commands:** `src/quick.ts` matches volume, mute, unmute and open-app phrases and runs them directly. An app counts as installed if it's in `/Applications`, `/System/Applications`, `/System/Applications/Utilities` or `~/Applications`.
 - **On-device helper:** one long-running process speaking JSON lines on stdin/stdout. Tool calls come back to Harvey, and tool errors return to the model as text. If the helper is missing or stops, Harvey uses Grok Build, shows the fix once, and restarts the helper on the next request.
 - **Listening:** each mic session spawns `out/harvey-listen` (built from `native/listen.swift`). It reports `listening` only once the input carries real sound, streams every recognizer result as a JSON line, and finalizes and exits when Harvey closes its stdin. `src/listen.ts` joins the finalized segments and decides when you've finished. `out/harvey-listen file.aiff` plays a recording through the same path in real time.
@@ -129,12 +149,12 @@ Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, X
 
 ```sh
 export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
-npm run build   # TypeScript → out/, Swift helpers → out/harvey-listen, out/harvey-brain
+npm run build   # TypeScript → out/, Swift helpers → out/harvey-listen, out/harvey-brain, out/harvey-apps
 npm test        # clean build + offline tests
 npm start       # build + launch
 ```
 
-Tests are offline only: gate rules, quick-command parsing, headless Chrome against local HTML fixtures, a fake Grok Build SDK, and fake speech and brain helpers. No real websites, accounts, microphone, or model.
+Tests are offline only: gate rules, quick-command parsing, headless Chrome against local HTML fixtures, a fake Grok Build SDK, and fake speech, brain and app helpers. No real websites, accounts, microphone, apps, or model.
 
 Check the speech helper without a microphone:
 
@@ -151,10 +171,18 @@ Check the on-device brain (needs Apple Intelligence; a chat prompt runs no tools
 # {"id":1,"text":"You're welcome! …","type":"reply"}
 ```
 
+Check the app helper (brings Music to the front; run from Terminal, macOS asks for Accessibility for **Terminal**):
+
+```sh
+out/harvey-apps '{"command":"snapshot","app":"Music"}'
+# {"app":"Music","elements":[{"enabled":true,"label":"Home","path":[…],"role":"AXRow"},…],"text":"…","window":"Music"}
+```
+
 ```text
 src/main.ts          Window, Option+H/Option+J, Siri socket, voice state, IPC, settings
-src/agent.ts         Grok Build session, model list, Harvey's six tools
+src/agent.ts         Grok Build session, model list, Harvey's ten tools
 src/browser.ts       Playwright Chrome profile: open, snapshot, click, type
+src/apps.ts          JW Library, Music and Finder through the app helper: snapshot refs, press, type, key
 src/gate.ts          Final-action, sensitive-field and voice-approval rules (pure)
 src/quick.ts         Instant local commands (volume, mute, open app)
 src/mac.ts           open -a and osascript volume via execFile
@@ -164,6 +192,7 @@ src/speech.ts        /usr/bin/say wrapper and spoken-reply trimming
 src/preload.ts       Bridge between the window and the main process
 native/listen.swift  Swift SpeechAnalyzer helper; npm run build compiles it to out/harvey-listen
 native/brain.swift   Swift Foundation Models helper; npm run build compiles it to out/harvey-brain
+native/apps.swift    Swift Accessibility helper; npm run build compiles it to out/harvey-apps
 ui/                  index.html, app.js, style.css (cards, robot, mic, input bar)
 tests/               node --test suites and local HTML fixtures
 docs/                siri-shortcut.md
@@ -206,9 +235,10 @@ The test pages in `tests/fixtures/` were written for this repo.
 | [Playwright](https://playwright.dev/) (`playwright-core`) | 1.66.1 | Driving Chrome through a [persistent context](https://playwright.dev/docs/api/class-browsertype) |
 | [TypeScript](https://www.typescriptlang.org/) | 5.8.3 | Source language |
 | [Node.js](https://nodejs.org/) with [`node:test`](https://nodejs.org/api/test.html) | 22.13+ (`@types/node` 22.15.3) | Build and tests ([Homebrew `node@22`](https://formulae.brew.sh/formula/node@22)) |
-| [Swift](https://www.swift.org/) (`xcrun swiftc`, Xcode Command Line Tools) | Installed toolchain | Compiling the speech helper |
+| [Swift](https://www.swift.org/) (`xcrun swiftc`, Xcode Command Line Tools) | Installed toolchain | Compiling the speech, brain and app helpers |
 | [Apple SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer) | macOS 26 | On-device speech recognition in `native/listen.swift` |
 | [Apple Foundation Models](https://developer.apple.com/documentation/foundationmodels) | macOS 26 | On-device language model in `native/brain.swift` |
+| [macOS Accessibility API](https://developer.apple.com/documentation/applicationservices/axuielement_h) (`AXUIElement`) | Built in | Reading and pressing controls in `native/apps.swift` |
 | [Google Chrome](https://www.google.com/chrome/) | Installed copy | Harvey's browser |
 | macOS `say`, `osascript`, `open` | Built in | Speech, volume, opening apps (see `man say`, `man osascript`, `man open`) |
 | [Apple Shortcuts](https://support.apple.com/guide/shortcuts-mac/welcome/mac) and Siri | Built in | “Hey Siri, Harvey” |

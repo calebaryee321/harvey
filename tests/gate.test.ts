@@ -36,8 +36,24 @@ test('send, delete, submit, book, transfer and unsubscribe are final', () => {
   }
 });
 
-test('voice may approve send, delete, remove and unsubscribe', () => {
-  for (const label of ['Send message', 'Delete draft', 'Remove item permanently', 'Unsubscribe']) {
+test('Finder trash actions are final; the Trash folder itself is not', () => {
+  for (const label of ['Move to Trash', 'Empty Trash', 'Empty the Trash', 'Delete Immediately']) {
+    assert.equal(isFinalAction(label), true, label);
+  }
+  for (const label of ['Trash', 'Downloads', 'Play', 'Pause', 'Videos']) {
+    assert.equal(isFinalAction(label), false, label);
+  }
+});
+
+test('donations and free trials that turn into subscriptions are final; the Donations page is not', () => {
+  for (const label of ['Donate', 'Donate Now', 'Accept Free Trial', 'Start free trial']) {
+    assert.equal(isFinalAction(label), true, label);
+  }
+  assert.equal(isFinalAction('Donations'), false);
+});
+
+test('voice may approve send, delete, remove, unsubscribe and trash', () => {
+  for (const label of ['Send message', 'Delete draft', 'Remove item permanently', 'Unsubscribe', 'Move to Trash', 'Empty Trash']) {
     assert.equal(voiceMayApprove(label), true, label);
   }
 });
@@ -59,7 +75,9 @@ test('anything that may spend money, or is ambiguous, needs a click', () => {
     'Submit order',
     'Submit',
     'Confirm',
-    'Add to Cart'
+    'Add to Cart',
+    'Donate',
+    'Accept Free Trial'
   ]) {
     assert.equal(voiceMayApprove(label), false, label);
   }

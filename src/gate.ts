@@ -1,9 +1,9 @@
-/** Pure confirmation rules for browser clicks and form submits. No I/O. */
+/** Pure confirmation rules for browser clicks, app presses and form submits. No I/O. */
 
 const FINAL_ACTION =
-  /\b(buy(\s+now)?|place(\s+your)?\s+order|pay(\s+now)?|purchase|subscribe|send|delete|remove|submit|book|transfer|unsubscribe|confirm(\s+purchase)?|complete(\s+purchase)?|place\s+order)\b/i;
+  /\b(buy(\s+now)?|place(\s+your)?\s+order|pay(\s+now)?|purchase|subscribe|send|delete|remove|submit|book|transfer|unsubscribe|confirm(\s+purchase)?|complete(\s+purchase)?|place\s+order|move\s+to\s+(the\s+)?trash|empty\s+(the\s+)?trash|donate|free\s+trial)\b/i;
 
-const VOICE_APPROVABLE = /\b(send|delete|remove|unsubscribe)\b/i;
+const VOICE_APPROVABLE = /\b(send|delete|remove|unsubscribe|trash)\b/i;
 
 const MAY_SPEND_MONEY =
   /\b(buy|purchase|order|pay|payment|checkout|check\s+out|transfer|book|subscribe|donate|money|cash|funds|tip|bid|rent|reserve|renew|upgrade)\b|[$€£¥\d]/i;

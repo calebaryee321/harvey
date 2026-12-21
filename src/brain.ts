@@ -17,7 +17,9 @@ const NOTES: Record<string, string> = {
 const REFUSAL = /\b(?:i\s+can(?:not|['’]t)|i(?:['’]m|\s+am)\s+(?:sorry|unable|not\s+able)|i\s+(?:do\s+not|don['’]t)\s+have|unable\s+to|unfortunately|as\s+an\s+ai)\b/i;
 const BARE_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i;
 /** Work no local tool can do. The on-device model sometimes claims it anyway, e.g. "opened Gmail and composed an email". */
-const CLAIMS_AGENT_WORK = /\b(?:sent|emailed|messaged|composed|drafted|wrote|typed|filled|clicked|submitted|ordered|bought|purchased|booked|deleted|posted|replied|searched)\b/i;
+const CLAIMS_AGENT_WORK = /\b(?:sent|emailed|messaged|composed|drafted|wrote|typed|filled|clicked|submitted|ordered|bought|purchased|booked|deleted|posted|replied|searched|played|playing|paused)\b/i;
+/** Media control needs Grok Build's app tools. Asked to pause, the on-device model opens an app or changes the volume. */
+const MEDIA_REQUEST = /\b(?:play|pause|resume|unpause|watch|listen)\b/i;
 /** Claims that need a tool call behind them. */
 const CLAIMS_ACTION = /\b(?:opened|launched|started|set|muted|unmuted|turned|increased|decreased|lowered|raised|changed)\b/i;
 
@@ -176,6 +178,7 @@ export class LocalBrain {
 
   ask(text: string, runTool: RunTool): Promise<LocalOutcome> {
     this.cancel();
+    if (MEDIA_REQUEST.test(text)) return Promise.resolve({ kind: 'escalate' });
     const child = this.ensureHelper();
     if (!child) return Promise.resolve({ kind: 'escalate' });
     const id = ++this.nextId;

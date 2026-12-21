@@ -112,6 +112,14 @@ test('a chat reply stays on the device', async () => {
   assert.deepEqual(await answer, { kind: 'reply', text: 'You’re welcome.' });
 });
 
+test('play, pause and watch requests go to Grok Build without asking the device', async () => {
+  const { brain, helpers } = setup();
+  for (const text of ['Play the first video in JW Library', 'pause the video', 'Resume', 'watch the broadcast', 'listen to the Bible reading']) {
+    assert.deepEqual(await brain.ask(text, noTools), { kind: 'escalate' }, text);
+  }
+  assert.equal(helpers.length, 0);
+});
+
 test('tool calls run in Harvey and the result goes back to the model', async () => {
   const { brain, helper } = setup();
   const calls: unknown[] = [];
@@ -171,6 +179,13 @@ test('claims of work the device cannot do, or actions without a tool call, go to
   await helper().take('tool_result');
   helper().print({ type: 'reply', id: 1, text: 'I have opened Gmail and composed an email to john.smith@gmail.com.' });
   assert.deepEqual(await opened, { kind: 'escalate' });
+
+  const played = brain.ask('put on the first video in JW Library', async () => 'Opened JW Library');
+  await helper().take('ask');
+  helper().print({ type: 'tool', id: 2, call: '2-1', name: 'open_app', args: { name: 'JW Library' } });
+  await helper().take('tool_result');
+  helper().print({ type: 'reply', id: 2, text: 'JW Library is open and playing the first video.' });
+  assert.deepEqual(await played, { kind: 'escalate' });
 
   for (const text of ['I have sent the email to abcdxx@example.com.', 'Safari has been opened.', 'The volume has been set to 30.']) {
     const answer = brain.ask('request', noTools);

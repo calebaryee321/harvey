@@ -14,6 +14,7 @@ import {
   type HarveySdk,
   type ModelChoice
 } from './agent';
+import { HarveyApps } from './apps';
 import { LocalBrain, type LocalOutcome, type RunTool } from './brain';
 import { HarveyBrowser, type ConfirmRequest } from './browser';
 import { LocalListener, parseConfirmReply } from './listen';
@@ -70,7 +71,8 @@ const speech = new LocalSpeech();
 const listener = new LocalListener();
 // One Chrome window for both brains.
 const browser = new HarveyBrowser({ confirm: askConfirm });
-const localTools = createHarveyTools(browser);
+const apps = new HarveyApps(askConfirm);
+const localTools = createHarveyTools(browser, apps);
 const brain = new LocalBrain(brainNotice);
 
 function push(kind: ThreadItem['kind'], text: string): void {
@@ -267,7 +269,7 @@ async function ensureSession(): Promise<HarveySession> {
       confirm: askConfirm,
       onText: text => push('assistant', text),
       onStep: step => push('step', step)
-    }, browser);
+    }, browser, apps);
   } else {
     session.setModel(choice.selection);
   }

@@ -10,6 +10,7 @@ import type {
   SDKJsonValue,
   SDKMessage
 } from '@cursor/sdk';
+import { ALLOWED_APPS, APP_KEYS, HarveyApps, formatAppSnapshot } from './apps';
 import { HarveyBrowser, formatSnapshot, type ConfirmFn } from './browser';
 import { openApp, setVolume } from './mac';
 
@@ -58,9 +59,12 @@ export interface AgentCallbacks {
 
 const SYSTEM_PROMPT = [
   'You are Harvey, a personal macOS desktop assistant.',
-  'Use only the provided custom tools: browser_open, browser_snapshot, browser_click, browser_type, open_app, set_volume.',
-  'You cannot run shell commands, read the user screen outside Harvey Chrome, or type passwords or card details.',
-  'Before buying, paying, ordering, sending, deleting, submitting, booking, transferring or unsubscribing, Harvey will ask the user to confirm in the app — do not try to bypass that.',
+  'Use only the provided custom tools: browser_open, browser_snapshot, browser_click, browser_type, app_snapshot, app_press, app_type, app_key, open_app, set_volume.',
+  'Inside these Mac apps only: ' + ALLOWED_APPS.join(', ') + ', you can read and act with app_snapshot, app_press, app_type and app_key. Call app_snapshot before acting and again after each press to see the result; if a ref is stale, call app_snapshot again. Never guess what an unlabeled control does. Other apps can only be opened with open_app.',
+  'Pressing a video in JW Library plays it in a player with no readable controls: use app_key space to pause or resume, and escape to close the player.',
+  'If an app shows too little to act on, use its website in Harvey Chrome instead (jw.org for JW Library).',
+  'You cannot run shell commands, read the user screen outside Harvey Chrome and those apps, or type passwords or card details.',
+  'Before buying, paying, ordering, sending, deleting, moving to Trash, submitting, booking, transferring, donating, starting a free trial or unsubscribing, Harvey will ask the user to confirm in the app — do not try to bypass that.',
   'Requests are often dictated: write spoken email addresses as addresses, so "abcdxx at example.com" or "john dot smith at gmail dot com" means abcdxx@example.com or john.smith@gmail.com.',
   'To email with Gmail, open https://mail.google.com/mail/?view=cm&fs=1&to=ADDRESS&su=SUBJECT&body=BODY (URL-encoded) so the draft is filled in, check it with browser_snapshot, then click Send.',
   'Prefer short spoken-friendly updates. After finishing, summarize what you did in plain text.'
@@ -104,7 +108,7 @@ function asString(value: SDKJsonValue | undefined, field: string): string {
   return value;
 }
 
-export function createHarveyTools(browser: HarveyBrowser): Record<string, SDKCustomTool> {
+export function createHarveyTools(browser: HarveyBrowser, apps: HarveyApps): Record<string, SDKCustomTool> {
   return {
     browser_open: {
       description: 'Open an http or https URL in Harvey\'s Chrome window.',
@@ -144,6 +148,49 @@ export function createHarveyTools(browser: HarveyBrowser): Record<string, SDKCus
         const submit = args.submit === true;
         return browser.type(asString(args.ref, 'ref'), asString(args.text, 'text'), submit);
       }
+    },
+    app_snapshot: {
+      description: 'Bring an allowed Mac app to the front (opening it if needed) and read its front window: title, controls with refs, and visible text.',
+      inputSchema: {
+        type: 'object',
+        properties: { app: { type: 'string', enum: [...ALLOWED_APPS] } },
+        required: ['app']
+      },
+      execute: async args => formatAppSnapshot(await apps.snapshot(asString(args.app, 'app')))
+    },
+    app_press: {
+      description: 'Press a control by ref from the latest app_snapshot (button, tab, list row). Final actions ask the user first.',
+      inputSchema: {
+        type: 'object',
+        properties: { ref: { type: 'string', description: 'Element ref such as a3' } },
+        required: ['ref']
+      },
+      execute: async args => apps.press(asString(args.ref, 'ref'))
+    },
+    app_type: {
+      description: 'Type into a text field by ref from the latest app_snapshot, replacing its text. Refuses password fields. Optional Enter submit.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: { type: 'string' },
+          text: { type: 'string' },
+          submit: { type: 'boolean', description: 'Press Enter after typing' }
+        },
+        required: ['ref', 'text']
+      },
+      execute: async args => apps.type(asString(args.ref, 'ref'), asString(args.text, 'text'), args.submit === true)
+    },
+    app_key: {
+      description: 'Send space (pause or resume the video or song that is playing) or escape (close a player) to an allowed Mac app.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          app: { type: 'string', enum: [...ALLOWED_APPS] },
+          key: { type: 'string', enum: [...APP_KEYS] }
+        },
+        required: ['app', 'key']
+      },
+      execute: async args => apps.key(asString(args.app, 'app'), asString(args.key, 'key'))
     },
     open_app: {
       description: 'Open a macOS application by name (for example Safari or Music).',
@@ -206,16 +253,19 @@ export class HarveySession {
   private agent?: HarveyAgentHandle;
   private run?: HarveyRun;
   private readonly browser: HarveyBrowser;
+  private readonly apps: HarveyApps;
   private model: ModelSelection;
 
   constructor(
     private readonly sdk: HarveySdk,
     model: ModelSelection,
     private readonly callbacks: AgentCallbacks,
-    browser?: HarveyBrowser
+    browser?: HarveyBrowser,
+    apps?: HarveyApps
   ) {
     this.model = model;
     this.browser = browser ?? new HarveyBrowser({ confirm: callbacks.confirm });
+    this.apps = apps ?? new HarveyApps(callbacks.confirm);
   }
 
   setModel(model: ModelSelection): void {
@@ -237,7 +287,7 @@ export class HarveySession {
         settingSources: ['project'],
         store: new this.sdk.JsonlLocalAgentStore(this.dir),
         enableAgentRetries: false,
-        customTools: createHarveyTools(this.browser)
+        customTools: createHarveyTools(this.browser, this.apps)
       }
     });
     return this.agent;

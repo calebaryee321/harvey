@@ -13,6 +13,7 @@ import {
   type HarveyRun,
   type HarveySdk
 } from '../src/agent';
+import { HarveyApps } from '../src/apps';
 import { HarveyBrowser } from '../src/browser';
 
 const event = (fields: object) => ({ agent_id: 'agent-1', run_id: 'run-1', ...fields }) as unknown as SDKMessage;
@@ -163,9 +164,14 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
   assert.equal(options.systemPrompt, undefined);
   assert.deepEqual(options.local!.settingSources, ['project']);
   assert.match(seen.rulesDuringRun, /You are Harvey/);
+  assert.match(seen.rulesDuringRun, /Inside these Mac apps only: JW Library, Music, Finder/);
   assert.equal(options.local!.enableAgentRetries, false);
   assert.ok(options.local!.customTools);
   assert.deepEqual(Object.keys(options.local!.customTools!).sort(), [
+    'app_key',
+    'app_press',
+    'app_snapshot',
+    'app_type',
     'browser_click',
     'browser_open',
     'browser_snapshot',
@@ -251,10 +257,14 @@ test('New chat disposes the agent and deletes the temporary folder', async () =>
   await session.dispose();
 });
 
-test('createHarveyTools exposes the six Harvey tools', () => {
+test('createHarveyTools exposes the ten Harvey tools', () => {
   const browser = new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-tools-' + Date.now()), confirm: async () => true });
-  const tools = createHarveyTools(browser);
+  const tools = createHarveyTools(browser, new HarveyApps(async () => true));
   assert.deepEqual(Object.keys(tools).sort(), [
+    'app_key',
+    'app_press',
+    'app_snapshot',
+    'app_type',
     'browser_click',
     'browser_open',
     'browser_snapshot',

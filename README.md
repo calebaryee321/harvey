@@ -1,6 +1,6 @@
 # Harvey
 
-Personal macOS voice desktop agent. Call it with **Option+H**, **Option+J** (talk), or **“Hey Siri, Harvey”** and ask in plain English. It plans with your Grok Build models, drives its own Chrome window, opens apps, sets the volume, talks back, and always asks before buying, sending, deleting, or submitting anything.
+Personal macOS voice desktop agent. Call it with **Option+H**, **Option+J** (talk), or **“Hey Siri, Harvey”** and ask in plain English. Quick requests run on Apple's on-device model; bigger jobs go to your Grok Build models, which drive Harvey's own Chrome window. It opens apps, sets the volume, talks back, and always asks before buying, sending, deleting, or submitting anything.
 
 Personal Mac project: not packaged or signed, and not meant for work machines.
 
@@ -22,7 +22,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
    ```
 3. Click **+** → **Sign in to Grok Build** and approve in the browser.
 4. Click **+** → **Model** and pick a fast variant such as **Grok 4.7 Low Fast**. Harvey remembers it.
-5. Try `set volume to 30` (instant), then press **Option+J** and say “open amazon.com and search for wireless headphones”. Allow microphone access for **Electron** when macOS asks.
+5. Try `set volume to 30` (instant), then `a bit louder` (on-device), then press **Option+J** and say “open amazon.com and search for wireless headphones” (Grok Build). Allow microphone access for **Electron** when macOS asks.
 6. Optional: set up “Hey Siri, Harvey” with [docs/siri-shortcut.md](docs/siri-shortcut.md).
 
 ### Daily use
@@ -33,6 +33,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 | **Option+J** or the **mic** button | Listens. Your words appear in the input box; pause for about a second and Harvey sends them and speaks the reply. Tap the mic again to stop. |
 | Type (or use macOS dictation), then **Enter** | Runs the request. Each request becomes a card; click it for the full steps and reply. |
 | `set volume to 30`, `mute`, `unmute`, `open Safari` | Runs instantly on the Mac with no model turn (installed apps only). |
+| `make it louder`, `open my music app`, `go to apple.com`, `thanks` | Apple's on-device model answers in about a second. Anything bigger goes to Grok Build in the same card; each card shows **On-device** or **Grok Build** in its steps. |
 | **“Hey Siri, Harvey”** | Siri dictates on-device and hands the text to Harvey. Harvey must already be running. |
 | **Confirm** / **Cancel** | Shown before any buy, pay, send, delete, submit, book, transfer, or unsubscribe click. Nothing happens until you confirm (see [Voice](#voice) for spoken answers). |
 | Follow-ups | Harvey remembers the chat, so “a bit louder” works. **+** → **New chat** starts fresh. |
@@ -45,6 +46,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 - Open http/https pages in its own Chrome window, read them, click, and type into non-sensitive fields
 - Open a macOS app by name; set, mute, or unmute the system volume
 - Run simple commands instantly, without a model turn: “set volume to 30”, “mute”, “unmute”, “open Safari” (installed apps only; anything else goes to the model)
+- Answer everyday requests and small talk with Apple's on-device model, and hand searches, lookups and web tasks to Grok Build
 - Listen through the mic and answer out loud, including hands-free follow-ups in **Conversation** mode
 - Show each request as a card with its latest step; click a card for the full steps and reply
 - Remember earlier requests within a chat
@@ -57,6 +59,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 - Run terminal commands or see your screen outside its Chrome window
 - Log in or pay for you
 - Use the SDK's built-in shell or file tools (`tools: ['mcp']` exposes only Harvey's six tools)
+- Let the on-device model read, click or type on pages: it only gets `open_app`, `set_volume` and `browser_open`, so every confirmation-gated action goes through Grok Build
 - Replay a failed turn (`enableAgentRetries: false`), so a confirmation can't fire twice
 
 “Add to Cart” and “Proceed to checkout” count as intermediate steps and don't ask. “Place your order” and “Buy Now” do.
@@ -82,17 +85,22 @@ Voice setup:
 ## How it works
 
 - **Window:** Electron, frameless, transparent and always on top (420×640). The renderer is sandboxed (`contextIsolation`, no Node, strict CSP, plain-text rendering) and never gets the mic or network.
-- **Brain:** one Grok Build agent per chat through `@cursor/sdk`, in a throwaway temp folder. Harvey's instructions are written there as `AGENTS.md` (loaded with `settingSources: ['project']`), because the SDK's `systemPrompt` option is gated per account.
+- **Three tiers:** each request goes to the first one that can handle it.
+  1. **Instant commands:** exact phrases in `src/quick.ts`, no model.
+  2. **On-device model:** Apple's Foundation Models through `out/harvey-brain` (built from `native/brain.swift`), started at launch and prewarmed at launch, on New chat and when listening starts. It gets `open_app`, `set_volume`, `browser_open` (bare domains get `https://`) and `hand_off`; the tools still run in Harvey's code. It keeps the last six exchanges, including instant commands, and forgets them on New chat.
+  3. **Grok Build:** gets the original request, once, in the same card, when the on-device model calls `hand_off` (searches, lookups such as weather, reading, clicking or typing on pages, multi-step tasks, anything it's unsure of), errors, takes over 8 seconds, fills its 4K context, answers with a refusal, or isn't available. If an on-device action already ran, Harvey reports it instead of repeating it.
+- **Grok Build brain:** one agent per chat through `@cursor/sdk`, in a throwaway temp folder. Harvey's instructions are written there as `AGENTS.md` (loaded with `settingSources: ['project']`), because the SDK's `systemPrompt` option is gated per account.
 - **Hands:** six custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `open_app` and `set_volume`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell.
 - **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts` asks before acting. The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
 - **Instant commands:** `src/quick.ts` matches volume, mute, unmute and open-app phrases and runs them directly. An app counts as installed if it's in `/Applications`, `/System/Applications`, `/System/Applications/Utilities` or `~/Applications`.
+- **On-device helper:** one long-running process speaking JSON lines on stdin/stdout. Tool calls come back to Harvey, and tool errors return to the model as text. If the helper is missing or stops, Harvey uses Grok Build, shows the fix once, and restarts the helper on the next request.
 - **Listening:** each mic session spawns `out/harvey-listen` (built from `native/listen.swift`), which streams partial and final text as JSON lines and exits after about a second of silence.
 - **Siri:** a Unix socket at `~/Library/Application Support/Harvey/harvey.sock` (mode `0600`), recreated on start and removed on quit. There's no `harvey://` URL scheme, so web pages can't trigger Harvey.
 - **Speech:** `/usr/bin/say`, with text passed on stdin.
 
 ## Setup details and troubleshooting
 
-Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, Xcode Command Line Tools (`xcrun swiftc`), Node.js **22.13+** (Homebrew `node@22`), and a Grok Build account.
+Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, Xcode Command Line Tools (`xcrun swiftc`), Node.js **22.13+** (Homebrew `node@22`), and a Grok Build account. Apple Intelligence is optional; without it everything goes to Grok Build.
 
 | Path | Holds |
 | --- | --- |
@@ -101,7 +109,8 @@ Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, X
 | `~/Library/Application Support/Harvey/harvey.sock` | The Siri socket, while Harvey runs |
 
 - **Sign-in:** Harvey uses your Grok Build account but signs in separately, through the SDK, with a one-time browser approval. It doesn't reuse the Grok Build app's session.
-- **Slow replies:** pick a **Fast** variant (for example **Grok 4.7 Low Fast**) rather than **Auto Intelligence**. Instant commands skip the model entirely.
+- **Slow replies:** pick a **Fast** variant (for example **Grok 4.7 Low Fast**) rather than **Auto Intelligence**. Instant commands skip the model entirely, and everyday requests stay on-device.
+- **“On-device model” card at start (Apple Intelligence off):** Harvey uses Grok Build for everything. Turn on System Settings › Apple Intelligence & Siri, let the model finish downloading, then restart Harvey. If the card says the helper is missing or stopped, run `npm run build` and restart Harvey.
 - **“Could not register Option+H” (or Option+J):** another app owns the shortcut. Use the window, the mic button, or Siri, or free the shortcut.
 - **Siri says Harvey is not running:** start it with `npm start`. The Shortcut doesn't launch Harvey.
 - **“Could not read … settings.json”:** delete the file and pick a model again.
@@ -111,18 +120,26 @@ Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, X
 
 ```sh
 export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
-npm run build   # TypeScript → out/, Swift helper → out/harvey-listen
+npm run build   # TypeScript → out/, Swift helpers → out/harvey-listen, out/harvey-brain
 npm test        # clean build + offline tests
 npm start       # build + launch
 ```
 
-Tests are offline only: gate rules, quick-command parsing, headless Chrome against local HTML fixtures, a fake Grok Build SDK, and a fake speech helper. No real websites, accounts, or microphone.
+Tests are offline only: gate rules, quick-command parsing, headless Chrome against local HTML fixtures, a fake Grok Build SDK, and fake speech and brain helpers. No real websites, accounts, microphone, or model.
 
 Check the speech helper without a microphone:
 
 ```sh
 say -o /tmp/harvey-check.aiff "Order more paper towels" && out/harvey-listen /tmp/harvey-check.aiff
 # {"type":"final","text":"Order more paper towels."}
+```
+
+Check the on-device brain (needs Apple Intelligence; a chat prompt runs no tools):
+
+```sh
+(echo '{"type":"ask","id":1,"text":"thanks"}'; sleep 3) | out/harvey-brain
+# {"available":true,"type":"ready"}
+# {"id":1,"text":"You're welcome! …","type":"reply"}
 ```
 
 ```text
@@ -133,9 +150,11 @@ src/gate.ts          Final-action, sensitive-field and voice-approval rules (pur
 src/quick.ts         Instant local commands (volume, mute, open app)
 src/mac.ts           open -a and osascript volume via execFile
 src/listen.ts        Mic sessions through the speech helper; yes/no reply parsing
+src/brain.ts         On-device model through the brain helper; routing to Grok Build
 src/speech.ts        /usr/bin/say wrapper and spoken-reply trimming
 src/preload.ts       Bridge between the window and the main process
 native/listen.swift  Swift SpeechAnalyzer helper; npm run build compiles it to out/harvey-listen
+native/brain.swift   Swift Foundation Models helper; npm run build compiles it to out/harvey-brain
 ui/                  index.html, app.js, style.css (cards, robot, mic, input bar)
 tests/               node --test suites and local HTML fixtures
 docs/                siri-shortcut.md
@@ -180,6 +199,7 @@ The test pages in `tests/fixtures/` were written for this repo.
 | [Node.js](https://nodejs.org/) with [`node:test`](https://nodejs.org/api/test.html) | 22.13+ (`@types/node` 22.15.3) | Build and tests ([Homebrew `node@22`](https://formulae.brew.sh/formula/node@22)) |
 | [Swift](https://www.swift.org/) (`xcrun swiftc`, Xcode Command Line Tools) | Installed toolchain | Compiling the speech helper |
 | [Apple SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer) | macOS 26 | On-device speech recognition in `native/listen.swift` |
+| [Apple Foundation Models](https://developer.apple.com/documentation/foundationmodels) | macOS 26 | On-device language model in `native/brain.swift` |
 | [Google Chrome](https://www.google.com/chrome/) | Installed copy | Harvey's browser |
 | macOS `say`, `osascript`, `open` | Built in | Speech, volume, opening apps (see `man say`, `man osascript`, `man open`) |
 | [Apple Shortcuts](https://support.apple.com/guide/shortcuts-mac/welcome/mac) and Siri | Built in | “Hey Siri, Harvey” |

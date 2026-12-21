@@ -7,13 +7,15 @@ import {
   HarveyError,
   HarveySession,
   authStatus,
+  createHarveyTools,
   listModels,
   loadSdk,
   signIn,
   type HarveySdk,
   type ModelChoice
 } from './agent';
-import type { ConfirmRequest } from './browser';
+import { LocalBrain, type LocalOutcome, type RunTool } from './brain';
+import { HarveyBrowser, type ConfirmRequest } from './browser';
 import { LocalListener, parseConfirmReply } from './listen';
 import { parseQuickCommand, runQuickCommand } from './quick';
 import { LocalSpeech, spokenReply } from './speech';
@@ -66,6 +68,10 @@ let heard = '';
 let voiceTurn = false;
 const speech = new LocalSpeech();
 const listener = new LocalListener();
+// One Chrome window for both brains.
+const browser = new HarveyBrowser({ confirm: askConfirm });
+const localTools = createHarveyTools(browser);
+const brain = new LocalBrain(brainNotice);
 
 function push(kind: ThreadItem['kind'], text: string): void {
   const last = thread[thread.length - 1];
@@ -118,6 +124,15 @@ function voiceError(message: string): void {
   push('error', message);
 }
 
+function brainNotice(message: string): void {
+  if (busy) {
+    push('step', message);
+    return;
+  }
+  push('user', 'On-device model');
+  push('error', message);
+}
+
 function answerConfirm(text: string): void {
   const reply = parseConfirmReply(text);
   if (reply === 'no' || (reply === 'yes' && confirmByVoice)) {
@@ -146,6 +161,7 @@ function startListening(): void {
     return;
   }
   speech.stop();
+  brain.prewarm();
   voice = 'starting';
   heard = '';
   publish();
@@ -251,11 +267,24 @@ async function ensureSession(): Promise<HarveySession> {
       confirm: askConfirm,
       onText: text => push('assistant', text),
       onStep: step => push('step', step)
-    });
+    }, browser);
   } else {
     session.setModel(choice.selection);
   }
   return session;
+}
+
+const runLocalTool: RunTool = async (name, args) => {
+  push('step', 'Running ' + name + '…');
+  const result = await localTools[name].execute(args, {});
+  return typeof result === 'string' ? result : JSON.stringify(result);
+};
+
+/** The on-device model answers or hands the request to Grok Build (see src/brain.ts). */
+async function askOnDevice(prompt: string): Promise<LocalOutcome> {
+  if (!brain.usable) return { kind: 'escalate' };
+  push('step', 'On-device');
+  return brain.ask(prompt, runLocalTool);
 }
 
 /** Spoken requests (mic or Siri) always get a spoken reply; typed ones follow the Speak toggle. */
@@ -276,10 +305,18 @@ async function handleSend(text: string, spoken = false): Promise<void> {
   try {
     const quick = parseQuickCommand(prompt);
     if (quick) {
-      push('assistant', await runQuickCommand(quick));
+      const reply = await runQuickCommand(quick);
+      push('assistant', reply);
+      brain.remember(prompt, reply);
     } else {
-      const active = await ensureSession();
-      await active.send(prompt);
+      const local = await askOnDevice(prompt);
+      if (local.kind === 'reply') {
+        push('assistant', local.text);
+      } else if (local.kind === 'escalate') {
+        push('step', local.note ? 'Grok Build (' + local.note + ')' : 'Grok Build');
+        const active = await ensureSession();
+        await active.send(prompt);
+      }
     }
     status = 'Done.';
     const reply = thread.slice(start).reverse().find(item => item.kind === 'assistant');
@@ -381,6 +418,7 @@ function wireIpc(): void {
   ipcMain.on('harvey:stop', () => {
     speech.stop();
     stopListening();
+    brain.cancel();
     void session?.stop();
     if (confirmResolver) {
       confirmResolver(false);
@@ -393,8 +431,10 @@ function wireIpc(): void {
   ipcMain.on('harvey:new-chat', () => {
     speech.stop();
     stopListening();
+    brain.reset();
     void (async () => {
       await session?.newChat();
+      await browser.close();
       session = undefined;
       thread = [];
       status = 'New chat.';
@@ -445,6 +485,7 @@ app.whenReady().then(() => {
   wireIpc();
   createWindow();
   startSocket();
+  brain.launch();
   const ok = globalShortcut.register('Alt+H', toggleWindow);
   if (!ok) {
     status = 'Could not register Option+H. Use the window or Siri shortcut.';
@@ -464,6 +505,7 @@ app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   speech.stop();
   listener.stop();
+  brain.stop();
   if (socketServer) {
     socketServer.close();
     socketServer = undefined;
@@ -472,6 +514,7 @@ app.on('will-quit', () => {
     try { unlinkSync(SOCKET_PATH); } catch { /* best effort */ }
   }
   void session?.dispose();
+  void browser.close();
 });
 
 app.on('window-all-closed', () => {

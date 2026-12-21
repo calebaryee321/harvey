@@ -299,9 +299,9 @@ app.whenReady().then(() => {
   wireIpc();
   createWindow();
   startSocket();
-  const ok = globalShortcut.register('Alt+Space', toggleWindow);
+  const ok = globalShortcut.register('Alt+H', toggleWindow);
   if (!ok) {
-    status = 'Could not register Option+Space. Use the window or Siri shortcut.';
+    status = 'Could not register Option+H. Use the window or Siri shortcut.';
     publish();
   }
   void refreshAuthAndModels().catch(error => {

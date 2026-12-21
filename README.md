@@ -1,6 +1,6 @@
 # Harvey
 
-Personal macOS voice desktop agent. Call it with **Option+Space** or **“Hey Siri, Harvey”**. It plans with your Grok Build models, drives a dedicated Chrome window, can open apps and set volume, and always asks before buying, sending, deleting, or submitting anything sensitive.
+Personal macOS voice desktop agent. Call it with **Option+H** or **“Hey Siri, Harvey”**. It plans with your Grok Build models, drives a dedicated Chrome window, can open apps and set volume, and always asks before buying, sending, deleting, or submitting anything sensitive.
 
 Personal Mac only. Not packaged or signed for work machines.
 
@@ -33,7 +33,7 @@ npm start
 
 | Path | What happens |
 | --- | --- |
-| **Option+Space** | Shows Harvey and focuses the input box (type or use macOS dictation). Press again, or **Escape**, to hide. |
+| **Option+H** | Shows Harvey and focuses the input box (type or use macOS dictation). Press again, or **Escape**, to hide. |
 | **Hey Siri, Harvey** | Shortcut dictates on-device and pipes text into `~/Library/Application Support/Harvey/harvey.sock` (mode `0600`). |
 | **Send** (↑) | Runs a Grok Build turn with Harvey’s tools. While Harvey works it becomes **Stop**. |
 

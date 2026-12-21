@@ -30,7 +30,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 | Do | What happens |
 | --- | --- |
 | **Option+H** | Shows Harvey and focuses the input. Press again, or **Escape**, to hide. Drag the window by any empty area. |
-| **Option+J** or the **mic** button | Listens. Your words appear in the input box; pause for about a second and Harvey sends them and speaks the reply. Tap the mic again to stop. |
+| **Option+J** or the **mic** button | Listens; start talking when the mic turns bright green. Your words appear in the input box. Harvey sends them after about 2.5 seconds of quiet at the end of a sentence, or 4 seconds after an unfinished phrase such as “send an email to”. Tap the mic or press **Option+J** again to send right away. |
 | Type (or use macOS dictation), then **Enter** | Runs the request. Each request becomes a card; click it for the full steps and reply. |
 | `set volume to 30`, `mute`, `unmute`, `open Safari` | Runs instantly on the Mac with no model turn (installed apps only). |
 | `make it louder`, `open my music app`, `go to apple.com`, `thanks` | Apple's on-device model answers in about a second. Anything bigger goes to Grok Build in the same card; each card shows **On-device** or **Grok Build** in its steps. |
@@ -68,7 +68,9 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 
 - **Spoken replies:** requests made by voice (mic, Option+J, Siri) always get a spoken reply: the final answer, cut at a sentence end around 400 characters. Typed requests are spoken only when **Speak** is on.
 - **Interrupt:** tapping the mic or pressing **Option+J** while Harvey is speaking stops the speech and starts listening.
-- **On-device:** recognition runs on this Mac with Apple's `SpeechAnalyzer`. The mic is open only while the robot shows green listening eyes, and nearby voices are heard too.
+- **Pauses:** pauses of about 2 seconds are fine, and longer ones after words like “to”, “and”, “at”, “dot”, a comma, or half an address. Listening also ends after 8 seconds without speech (the **Conversation** window) or after a minute in total.
+- **Email addresses:** say them naturally, for example “abcd x x at example dot com”. The recognizer writes “abcdxx at example.com” and Grok Build turns it into abcdxx@example.com. For Gmail it opens a pre-filled draft and asks before clicking **Send**; a spoken “yes” works for a plain Send button.
+- **On-device:** recognition runs on this Mac with Apple's `SpeechAnalyzer`. The mic is open while the mic button is lit: dim green while the input starts (Bluetooth headsets take a moment), bright green with green robot eyes once sound is flowing. Nearby voices are heard too.
 - **Confirmations by voice:** for spoken requests Harvey reads the question aloud and listens for a short, exact answer.
   - **“No”, “cancel”, or “stop”** cancels any confirmation.
   - **“Yes”, “confirm”, “do it”, or “go ahead”** approves only a button that is already gated as a final action, uses send, delete, remove, or unsubscribe, and contains no money words, currency symbols, or digits.
@@ -88,13 +90,13 @@ Voice setup:
 - **Three tiers:** each request goes to the first one that can handle it.
   1. **Instant commands:** exact phrases in `src/quick.ts`, no model.
   2. **On-device model:** Apple's Foundation Models through `out/harvey-brain` (built from `native/brain.swift`), started at launch and prewarmed at launch, on New chat and when listening starts. It gets `open_app`, `set_volume`, `browser_open` (bare domains get `https://`) and `hand_off`; the tools still run in Harvey's code. It keeps the last six exchanges, including instant commands, and forgets them on New chat.
-  3. **Grok Build:** gets the original request, once, in the same card, when the on-device model calls `hand_off` (searches, lookups such as weather, reading, clicking or typing on pages, multi-step tasks, anything it's unsure of), errors, takes over 8 seconds, fills its 4K context, answers with a refusal, or isn't available. If an on-device action already ran, Harvey reports it instead of repeating it.
+  3. **Grok Build:** gets the original request, once, in the same card, when the on-device model calls `hand_off` (searches, lookups such as weather, reading, clicking or typing on pages, multi-step tasks, anything it's unsure of), errors, takes over 8 seconds, fills its 4K context, answers with a refusal, or isn't available. If an on-device action already ran, Harvey reports it instead of repeating it, unless the reply claims work no local tool can do (sent, composed, ordered, …). A reply that claims an action without any tool call also goes to Grok Build.
 - **Grok Build brain:** one agent per chat through `@cursor/sdk`, in a throwaway temp folder. Harvey's instructions are written there as `AGENTS.md` (loaded with `settingSources: ['project']`), because the SDK's `systemPrompt` option is gated per account.
 - **Hands:** six custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `open_app` and `set_volume`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell.
 - **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts` asks before acting. The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
 - **Instant commands:** `src/quick.ts` matches volume, mute, unmute and open-app phrases and runs them directly. An app counts as installed if it's in `/Applications`, `/System/Applications`, `/System/Applications/Utilities` or `~/Applications`.
 - **On-device helper:** one long-running process speaking JSON lines on stdin/stdout. Tool calls come back to Harvey, and tool errors return to the model as text. If the helper is missing or stops, Harvey uses Grok Build, shows the fix once, and restarts the helper on the next request.
-- **Listening:** each mic session spawns `out/harvey-listen` (built from `native/listen.swift`), which streams partial and final text as JSON lines and exits after about a second of silence.
+- **Listening:** each mic session spawns `out/harvey-listen` (built from `native/listen.swift`). It reports `listening` only once the input carries real sound, streams every recognizer result as a JSON line, and finalizes and exits when Harvey closes its stdin. `src/listen.ts` joins the finalized segments and decides when you've finished. `out/harvey-listen file.aiff` plays a recording through the same path in real time.
 - **Siri:** a Unix socket at `~/Library/Application Support/Harvey/harvey.sock` (mode `0600`), recreated on start and removed on quit. There's no `harvey://` URL scheme, so web pages can't trigger Harvey.
 - **Speech:** `/usr/bin/say`, with text passed on stdin.
 
@@ -111,6 +113,13 @@ Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, X
 - **Sign-in:** Harvey uses your Grok Build account but signs in separately, through the SDK, with a one-time browser approval. It doesn't reuse the Grok Build app's session.
 - **Slow replies:** pick a **Fast** variant (for example **Grok 4.7 Low Fast**) rather than **Auto Intelligence**. Instant commands skip the model entirely, and everyday requests stay on-device.
 - **“On-device model” card at start (Apple Intelligence off):** Harvey uses Grok Build for everything. Turn on System Settings › Apple Intelligence & Siri, let the model finish downloading, then restart Harvey. If the card says the helper is missing or stopped, run `npm run build` and restart Harvey.
+- **Gmail or another Google site asks you to sign in:** Google may refuse sign-in inside an automated browser, so sign in once with plain Chrome on Harvey's profile. Quit Harvey first (or use **+** → **New chat**) so its Chrome window is closed, then run the command below, sign in, and quit that Chrome.
+
+  ```sh
+  open -na "Google Chrome" --args --user-data-dir="$HOME/Library/Application Support/Harvey/browser" --use-mock-keychain
+  ```
+
+  Keep `--use-mock-keychain`: Harvey's Chrome (Playwright's default) encrypts cookies with Chrome's fixed test key instead of your Keychain, so a session saved without the flag is invisible to Harvey. It also means anything that can read your user files can reuse that session; keep FileVault on.
 - **“Could not register Option+H” (or Option+J):** another app owns the shortcut. Use the window, the mic button, or Siri, or free the shortcut.
 - **Siri says Harvey is not running:** start it with `npm start`. The Shortcut doesn't launch Harvey.
 - **“Could not read … settings.json”:** delete the file and pick a model again.
@@ -149,7 +158,7 @@ src/browser.ts       Playwright Chrome profile: open, snapshot, click, type
 src/gate.ts          Final-action, sensitive-field and voice-approval rules (pure)
 src/quick.ts         Instant local commands (volume, mute, open app)
 src/mac.ts           open -a and osascript volume via execFile
-src/listen.ts        Mic sessions through the speech helper; yes/no reply parsing
+src/listen.ts        Mic sessions: joins recognizer segments, decides when you've finished; yes/no reply parsing
 src/brain.ts         On-device model through the brain helper; routing to Grok Build
 src/speech.ts        /usr/bin/say wrapper and spoken-reply trimming
 src/preload.ts       Bridge between the window and the main process

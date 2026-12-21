@@ -16,6 +16,10 @@ const NOTES: Record<string, string> = {
 };
 const REFUSAL = /\b(?:i\s+can(?:not|['’]t)|i(?:['’]m|\s+am)\s+(?:sorry|unable|not\s+able)|i\s+(?:do\s+not|don['’]t)\s+have|unable\s+to|unfortunately|as\s+an\s+ai)\b/i;
 const BARE_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i;
+/** Work no local tool can do. The on-device model sometimes claims it anyway, e.g. "opened Gmail and composed an email". */
+const CLAIMS_AGENT_WORK = /\b(?:sent|emailed|messaged|composed|drafted|wrote|typed|filled|clicked|submitted|ordered|bought|purchased|booked|deleted|posted|replied|searched)\b/i;
+/** Claims that need a tool call behind them. */
+const CLAIMS_ACTION = /\b(?:opened|launched|started|set|muted|unmuted|turned|increased|decreased|lowered|raised|changed)\b/i;
 
 /** The only tools the on-device model gets. None of them can reach a confirmation-gated action. */
 export const LOCAL_TOOLS = ['open_app', 'set_volume', 'browser_open'] as const;
@@ -105,11 +109,12 @@ function isLocalTool(name: string): name is LocalToolName {
 
 function decide(ending: Ending, done: string | undefined): LocalOutcome {
   if (ending.kind === 'handoff') return { kind: 'escalate' };
+  const text = ending.kind === 'reply' ? ending.text.trim() : '';
+  if (CLAIMS_AGENT_WORK.test(text)) return { kind: 'escalate' };
   // After an action ran, report it rather than repeat it through Grok Build.
-  if (done !== undefined) return { kind: 'reply', text: (ending.kind === 'reply' && ending.text.trim()) || done };
+  if (done !== undefined) return { kind: 'reply', text: text || done };
   if (ending.kind === 'failed') return { kind: 'escalate', note: ending.note };
-  const text = ending.text.trim();
-  return text && !REFUSAL.test(text) ? { kind: 'reply', text } : { kind: 'escalate' };
+  return text && !REFUSAL.test(text) && !CLAIMS_ACTION.test(text) ? { kind: 'reply', text } : { kind: 'escalate' };
 }
 
 const startHelper: StartHelper = path => spawn(path, [], { stdio: ['pipe', 'pipe', 'ignore'] });

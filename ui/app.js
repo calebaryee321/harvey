@@ -192,12 +192,14 @@ function applyState(state) {
   latest = state;
   busy = !!state.busy;
   listening = state.voice === 'starting' || state.voice === 'listening';
+  // Cues that invite speech wait until the helper reports real sound.
+  const hearing = state.voice === 'listening';
   render(true);
   confirmEl.hidden = !state.pendingConfirm;
   setText(confirmText, state.pendingConfirm || '');
-  confirmHint.hidden = !(listening && state.pendingConfirm);
+  confirmHint.hidden = !(hearing && state.pendingConfirm);
   setText(confirmHint, state.confirmByVoice ? 'Listening… say yes or no.' : 'Listening… say cancel, or click Confirm.');
-  robotEl.dataset.state = listening ? 'listening' : state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
+  robotEl.dataset.state = hearing ? 'listening' : state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
   renderModels(state.models || [], state.modelId || '');
   speakEl.checked = !!state.speak;
   speakEl.disabled = !state.speakSupported;
@@ -206,9 +208,10 @@ function applyState(state) {
   signInEl.disabled = state.auth === 'logged-in';
   signInEl.textContent = state.auth === 'logged-in' ? 'Signed in' : 'Sign in to Grok Build';
   stopEl.disabled = !busy;
-  micEl.classList.toggle('on', listening);
+  micEl.classList.toggle('on', hearing);
+  micEl.classList.toggle('starting', state.voice === 'starting');
   micEl.setAttribute('aria-pressed', String(listening));
-  micEl.setAttribute('aria-label', listening ? 'Stop listening' : 'Talk to Harvey');
+  micEl.setAttribute('aria-label', listening ? 'Send what you said' : 'Talk to Harvey');
   micEl.disabled = !state.voiceSupported || (busy && !state.pendingConfirm);
   inputEl.disabled = busy && !listening;
   inputEl.readOnly = listening;

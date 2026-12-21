@@ -163,6 +163,23 @@ test('hand_off, refusals, empty replies and model errors go to Grok Build', asyn
   }
 });
 
+test('claims of work the device cannot do, or actions without a tool call, go to Grok Build', async () => {
+  const { brain, helper } = setup();
+  const opened = brain.ask('Open Gmail and email john.smith at gmail.com that the meeting moved', async () => 'Opened https://mail.google.com/');
+  await helper().take('ask');
+  helper().print({ type: 'tool', id: 1, call: '1-1', name: 'browser_open', args: { url: 'https://mail.google.com' } });
+  await helper().take('tool_result');
+  helper().print({ type: 'reply', id: 1, text: 'I have opened Gmail and composed an email to john.smith@gmail.com.' });
+  assert.deepEqual(await opened, { kind: 'escalate' });
+
+  for (const text of ['I have sent the email to abcdxx@example.com.', 'Safari has been opened.', 'The volume has been set to 30.']) {
+    const answer = brain.ask('request', noTools);
+    const ask = await helper().take('ask');
+    helper().print({ type: 'reply', id: ask.id, text });
+    assert.deepEqual(await answer, { kind: 'escalate' }, text);
+  }
+});
+
 test('after an action ran, a failure reports it instead of repeating it in Grok Build', async () => {
   const { brain, helper } = setup();
   const answer = brain.ask('set the volume to 30', async () => 'Set system volume to 30.');

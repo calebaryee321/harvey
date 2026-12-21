@@ -349,9 +349,15 @@ function toggleWindow(): void {
   else showWindow();
 }
 
+/** Mic button and Option+J: start listening, or send what was heard so far. */
+function toggleListening(): void {
+  if (voice === 'off') startListening();
+  else listener.finish();
+}
+
 function showAndListen(): void {
   showWindow();
-  if (voice === 'off') startListening();
+  toggleListening();
 }
 
 function startSocket(): void {
@@ -470,10 +476,7 @@ function wireIpc(): void {
     conversation = enabled === true && listener.supported;
     publish();
   });
-  ipcMain.on('harvey:listen', () => {
-    if (voice === 'off') startListening();
-    else stopListening();
-  });
+  ipcMain.on('harvey:listen', toggleListening);
   ipcMain.on('harvey:confirm', (_event, accepted: unknown) => {
     if (!confirmResolver) return;
     confirmResolver(accepted === true);

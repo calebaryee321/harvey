@@ -376,6 +376,7 @@ button { cursor: default; }
 .mic { background: rgba(255, 255, 255, 0.1); }
 .mic:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
 .mic:disabled { color: rgba(255, 255, 255, 0.38); }
+.mic.starting, .mic.starting:hover { background: rgba(48, 209, 88, 0.28); }
 
 .mic.on, .mic.on:hover {
   background: var(--green);

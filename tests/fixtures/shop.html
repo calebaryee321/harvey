@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Harvey Shop Fixture</title>
+</head>
+<body>
+  <h1>Test product</h1>
+  <p>A local fixture page. Never a real store.</p>
+  <button id="add">Add to Cart</button>
+  <button id="checkout">Proceed to checkout</button>
+  <button id="order">Place your order</button>
+  <button id="buy">Buy Now</button>
+  <div id="status">idle</div>
+  <script>
+    document.getElementById('add').onclick = () => { document.getElementById('status').textContent = 'added'; };
+    document.getElementById('checkout').onclick = () => { document.getElementById('status').textContent = 'checkout'; };
+    document.getElementById('order').onclick = () => { document.getElementById('status').textContent = 'ordered'; };
+    document.getElementById('buy').onclick = () => { document.getElementById('status').textContent = 'bought'; };
+  </script>
+</body>
+</html>

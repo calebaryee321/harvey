@@ -27,3 +27,9 @@ export async function setVolume(level: number | 'mute'): Promise<string> {
   await run('osascript', ['-e', 'set volume without output muted', '-e', 'set volume output volume ' + level]);
   return 'Set system volume to ' + level + '.';
 }
+
+/** Unmute system output without changing the level. */
+export async function unmute(): Promise<string> {
+  await run('osascript', ['-e', 'set volume without output muted']);
+  return 'Unmuted system volume.';
+}

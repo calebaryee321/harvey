@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AgentOptions, ModelListItem, RunResult, SDKMessage } from '@cursor/sdk';
+import type { AgentOptions, ModelListItem, ModelSelection, RunResult, SDKMessage } from '@cursor/sdk';
 import {
   HarveyError,
   HarveySession,
@@ -51,6 +51,7 @@ function fakeSdk(run: FakeRun, catalog: ModelListItem[] = [{ id: 'model-a', disp
     listed: 0,
     options: [] as AgentOptions[],
     prompts: [] as string[],
+    sendModels: [] as (ModelSelection | undefined)[],
     folderDuringRun: false,
     rulesDuringRun: '',
     disposed: 0
@@ -62,8 +63,9 @@ function fakeSdk(run: FakeRun, catalog: ModelListItem[] = [{ id: 'model-a', disp
         seen.folderDuringRun = existsSync(options.local!.cwd!);
         seen.rulesDuringRun = readFileSync(join(options.local!.cwd!, 'AGENTS.md'), 'utf8');
         return {
-          send: async prompt => {
+          send: async (prompt, options) => {
             seen.prompts.push(prompt);
+            seen.sendModels.push(options?.model);
             return run;
           },
           [Symbol.asyncDispose]: async () => { seen.disposed++; }
@@ -176,6 +178,29 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
   assert.equal(existsSync(folder), false);
   assert.equal(seen.disposed, 1);
   assert.equal(run.cancelled, 0);
+});
+
+test('follow-up turns reuse one agent and send the current model each time', async () => {
+  const { sdk, seen } = fakeSdk(new FakeRun([ready, text('ok')], { status: 'finished' }));
+  const session = new HarveySession(
+    sdk,
+    { id: 'model-a' },
+    { confirm: async () => true },
+    new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-agent-follow-' + Date.now()), confirm: async () => true })
+  );
+
+  try {
+    await session.send('Set volume to 30');
+    session.setModel({ id: 'model-b' });
+    await session.send('A bit louder');
+  } finally {
+    await session.dispose();
+  }
+
+  assert.equal(seen.options.length, 1);
+  assert.deepEqual(seen.prompts, ['Set volume to 30', 'A bit louder']);
+  assert.deepEqual(seen.sendModels, [{ id: 'model-a' }, { id: 'model-b' }]);
+  assert.equal(seen.disposed, 1);
 });
 
 test('Stop cancels the running Grok Build turn', async () => {

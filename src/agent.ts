@@ -24,7 +24,7 @@ export interface HarveyRun {
 }
 
 export interface HarveyAgentHandle {
-  send(message: string): Promise<HarveyRun>;
+  send(message: string, options?: { model?: ModelSelection }): Promise<HarveyRun>;
   [Symbol.asyncDispose](): Promise<void>;
 }
 
@@ -246,12 +246,8 @@ export class HarveySession {
     if (!text) throw new HarveyError('Message is empty.');
     if (this.run?.status === 'running') throw new HarveyError('Harvey is already working. Press Stop first.');
 
-    // Recreate the agent when the model changes between turns.
-    if (this.agent) {
-      await this.disposeAgentOnly();
-    }
     const agent = await this.ensureAgent();
-    const run = await agent.send(text);
+    const run = await agent.send(text, { model: this.model });
     this.run = run;
     try {
       for await (const event of run.stream()) {

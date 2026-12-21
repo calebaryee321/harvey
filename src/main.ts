@@ -13,6 +13,7 @@ import {
   type HarveySdk,
   type ModelChoice
 } from './agent';
+import { parseQuickCommand, runQuickCommand } from './quick';
 import { LocalSpeech } from './speech';
 
 interface ThreadItem {
@@ -165,8 +166,13 @@ async function handleSend(text: string): Promise<void> {
   status = 'Working…';
   push('user', prompt);
   try {
-    const active = await ensureSession();
-    await active.send(prompt);
+    const quick = parseQuickCommand(prompt);
+    if (quick) {
+      push('assistant', await runQuickCommand(quick));
+    } else {
+      const active = await ensureSession();
+      await active.send(prompt);
+    }
     status = 'Done.';
     if (speak && speech.supported) {
       const last = [...thread].reverse().find(item => item.kind === 'assistant');

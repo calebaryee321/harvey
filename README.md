@@ -43,7 +43,9 @@ npm start
 - Snapshot the page, click, and type (non-sensitive fields)
 - Open a macOS app by name
 - Set or mute system volume
+- Run simple commands instantly, without a model turn: “set volume to 30”, “mute”, “unmute”, “open Safari” (installed apps only; anything else goes to the model)
 - Show each request as a card with its latest step; click a card for the full steps and reply
+- Remember earlier requests within a chat, so follow-ups like “a bit louder” work
 - Stop a turn, start a new chat from the **+** menu (disposes the agent and deletes its temp folder)
 
 ## What Harvey will not do

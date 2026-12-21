@@ -1,0 +1,45 @@
+# Hey Siri, Harvey
+
+Harvey listens on a Unix socket that only your account can write to:
+
+`~/Library/Application Support/Harvey/harvey.sock` (mode `0600`)
+
+Create a macOS Shortcut named **Harvey** so you can say “Hey Siri, Harvey”.
+
+## Steps
+
+1. Open **Shortcuts**.
+2. Create a new shortcut named exactly `Harvey` (Siri uses the name).
+3. Add **Dictate Text**.
+   - Stop Listening: After Pause
+   - Keep the language set to your usual dictation language.
+4. Add **Run Shell Script**.
+   - Shell: `/bin/zsh`
+   - Input: **Shortcut Input** (the dictated text)
+   - Pass input: **to stdin**
+   - Script:
+
+```sh
+SOCKET="$HOME/Library/Application Support/Harvey/harvey.sock"
+if [ ! -S "$SOCKET" ]; then
+  echo "Harvey is not running. Start it with npm start in the HARVEY folder." >&2
+  exit 1
+fi
+nc -U "$SOCKET"
+```
+
+5. In Shortcuts settings for this shortcut, enable **Allow Running Scripts** if macOS asks.
+6. Optionally pin the shortcut to the Dock or Menu Bar.
+
+## Try it
+
+1. In a terminal: `cd /Users/calebaryee/HARVEY && npm start`
+2. Sign in to Grok Build in the Harvey window.
+3. Say **“Hey Siri, Harvey”**, dictate a request, and wait for Siri to finish.
+4. Harvey’s window should come forward and run the request.
+
+## Notes
+
+- Harvey must already be running; the shortcut does not launch the app.
+- The socket is recreated each time Harvey starts and removed on quit.
+- Do not use a `harvey://` URL scheme for Siri — web pages could trigger that. The socket stays local to your user account.

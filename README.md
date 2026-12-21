@@ -1,91 +1,122 @@
 # Harvey
 
-Personal macOS voice desktop agent. Call it with **Option+H**, **Option+J** (talk), or **“Hey Siri, Harvey”**. It plans with your Grok Build models, drives a dedicated Chrome window, can open apps and set volume, talks back, and always asks before buying, sending, deleting, or submitting anything sensitive.
+Personal macOS voice desktop agent. Call it with **Option+H**, **Option+J** (talk), or **“Hey Siri, Harvey”** and ask in plain English. It plans with your Grok Build models, drives its own Chrome window, opens apps, sets the volume, talks back, and always asks before buying, sending, deleting, or submitting anything.
 
-Personal Mac only. Not packaged or signed for work machines.
+Personal Mac project: not packaged or signed, and not meant for work machines.
 
-## Requirements
+## Quick guide
 
-- macOS 26 or later (on-device speech recognition) with Google Chrome installed
-- Xcode Command Line Tools for `xcrun swiftc` (`xcode-select --install`); `npm run build` compiles the speech helper `native/listen.swift` into `out/harvey-listen`
-- Node.js **22.13+** (Homebrew: `node@22`)
-- A Grok Build account (same sign-in as Cursor / ATLAS)
+### First run
 
-## Setup
+1. Install Node 22, Google Chrome (if missing), and the Xcode Command Line Tools:
+   ```sh
+   brew install node@22
+   xcode-select --install
+   export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
+   ```
+2. Install and start Harvey:
+   ```sh
+   cd /Users/calebaryee/HARVEY
+   npm install --ignore-scripts
+   npm start
+   ```
+3. Click **+** → **Sign in to Grok Build** and approve in the browser.
+4. Click **+** → **Model** and pick a fast variant such as **Grok 4.7 Low Fast**. Harvey remembers it.
+5. Try `set volume to 30` (instant), then press **Option+J** and say “open amazon.com and search for wireless headphones”. Allow microphone access for **Electron** when macOS asks.
+6. Optional: set up “Hey Siri, Harvey” with [docs/siri-shortcut.md](docs/siri-shortcut.md).
 
-```sh
-export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
-cd /Users/calebaryee/HARVEY
-npm install --ignore-scripts
-npm test
-npm start
-```
+### Daily use
 
-## First run
-
-1. `npm start` opens the always-on-top, transparent Harvey window. Drag it by any empty area; **Escape** hides it.
-2. Click **+** → **Sign in to Grok Build** and finish browser login.
-3. Pick a model in the **+** menu (every account model and variant appears). Harvey remembers it in `~/Library/Application Support/Harvey/settings.json`. Fast variants such as **Grok 4.7 Low Fast** respond much quicker than **Auto Intelligence**.
-4. The first time Harvey opens a site, log into Amazon (or others) inside **Harvey’s Chrome profile** at `~/Library/Application Support/Harvey/browser`. Sessions persist there.
-5. The first time you tap the mic, macOS asks **“Electron” would like to access the microphone** → **Allow**. If you denied it, turn on **Electron** in System Settings › Privacy & Security › Microphone. Reinstalling or upgrading `node_modules/electron` can make macOS ask again. No Speech Recognition permission is needed.
-6. Optional: download a natural voice. System Settings › Accessibility › Spoken Content › System Voice › **Manage Voices…** → English (US), for example **Ava (Premium)** or **Zoe (Premium)**, then select it as the System Voice. Harvey speaks with the system voice.
-7. Optional: with Bluetooth headphones (such as Beats), set System Settings › Sound › Input to **MacBook Air Microphone**. Otherwise the headphones drop to call-quality audio while Harvey listens, and listening starts about a second later.
-8. Optional: turn on **Speak** in the **+** menu so typed requests get spoken replies too (`/usr/bin/say`).
-9. Optional: create the Siri shortcut — see [docs/siri-shortcut.md](docs/siri-shortcut.md).
-
-## How to call it
-
-| Path | What happens |
+| Do | What happens |
 | --- | --- |
-| **Option+H** | Shows Harvey and focuses the input box (type or use macOS dictation). Press again, or **Escape**, to hide. |
-| **Option+J** | Shows Harvey and starts listening right away. |
-| **Mic** (pill bar) | Tap to talk. Your words appear in the input box; stop talking for about a second and Harvey sends them. Tap again to stop listening. |
-| **Hey Siri, Harvey** | Shortcut dictates on-device and pipes text into `~/Library/Application Support/Harvey/harvey.sock` (mode `0600`). |
-| **Send** (↑) | Runs a Grok Build turn with Harvey’s tools. While Harvey works it becomes **Stop**. |
-
-## Talking to Harvey
-
-- Spoken requests (mic, Option+J, Siri) always get a spoken reply: the final answer, cut at a sentence end around 400 characters. Typed requests are spoken only when **Speak** is on.
-- **Conversation** (+ menu, off by default): after Harvey finishes speaking, it listens again for about 8 seconds so you can follow up hands-free. Silence returns it to idle.
-- Tapping the mic or pressing **Option+J** while Harvey is speaking stops the speech and starts listening.
-- Speech recognition runs on this Mac (Apple `SpeechAnalyzer`). The mic is open only while the robot shows green listening eyes, and nearby voices are heard too.
-- Confirmations by voice: Harvey reads the question and listens for an exact short answer.
-  - **“No”, “cancel”, “stop”** cancel any confirmation.
-  - **“Yes”, “confirm”, “do it”, “go ahead”** approve only clearly non-money actions: send, delete, remove, unsubscribe.
-  - Anything that may spend money (buy, order, pay, checkout, transfer, book, subscribe, amounts…), ambiguous buttons such as Confirm or Submit, and forms with password or card fields always need a click on **Confirm**. Harvey says “Click Confirm to go ahead, or say cancel.”
-  - The decision comes from the clicked button’s label in `src/gate.ts`, never from what you said.
+| **Option+H** | Shows Harvey and focuses the input. Press again, or **Escape**, to hide. Drag the window by any empty area. |
+| **Option+J** or the **mic** button | Listens. Your words appear in the input box; pause for about a second and Harvey sends them and speaks the reply. Tap the mic again to stop. |
+| Type (or use macOS dictation), then **Enter** | Runs the request. Each request becomes a card; click it for the full steps and reply. |
+| `set volume to 30`, `mute`, `unmute`, `open Safari` | Runs instantly on the Mac with no model turn (installed apps only). |
+| **“Hey Siri, Harvey”** | Siri dictates on-device and hands the text to Harvey. Harvey must already be running. |
+| **Confirm** / **Cancel** | Shown before any buy, pay, send, delete, submit, book, transfer, or unsubscribe click. Nothing happens until you confirm (see [Voice](#voice) for spoken answers). |
+| Follow-ups | Harvey remembers the chat, so “a bit louder” works. **+** → **New chat** starts fresh. |
+| **+** → **Conversation** | After each spoken reply, Harvey listens again for about 8 seconds so you can follow up hands-free. |
+| **Stop** | The send button turns into Stop while Harvey works (also in the **+** menu). |
+| **+** → **Speak** | Typed requests get spoken replies too. |
 
 ## What Harvey can do
 
-- Open http/https pages in its own Chrome window
-- Snapshot the page, click, and type (non-sensitive fields)
-- Open a macOS app by name
-- Set or mute system volume
+- Open http/https pages in its own Chrome window, read them, click, and type into non-sensitive fields
+- Open a macOS app by name; set, mute, or unmute the system volume
 - Run simple commands instantly, without a model turn: “set volume to 30”, “mute”, “unmute”, “open Safari” (installed apps only; anything else goes to the model)
-- Show each request as a card with its latest step; click a card for the full steps and reply
-- Remember earlier requests within a chat, so follow-ups like “a bit louder” work
 - Listen through the mic and answer out loud, including hands-free follow-ups in **Conversation** mode
-- Stop a turn, start a new chat from the **+** menu (disposes the agent and deletes its temp folder)
+- Show each request as a card with its latest step; click a card for the full steps and reply
+- Remember earlier requests within a chat
+- Stop a turn, or start a new chat (disposes the agent and deletes its temp folder)
 
 ## What Harvey will not do
 
-- Type passwords, card numbers, CVV, passcodes, or SSN fields
-- Click final actions (buy, place order, pay, send, delete, submit, book, transfer, unsubscribe, …) without your Confirm
+- Type into password, card number, CVV, passcode, or SSN fields
+- Click a final action (buy, place order, pay, send, delete, submit, book, transfer, unsubscribe, …) without your confirmation. A spoken “yes” counts only for send, delete, remove, or unsubscribe buttons with no money words, currency symbols, or digits; everything else needs a click on **Confirm** (see [Voice](#voice)).
 - Run terminal commands or see your screen outside its Chrome window
 - Log in or pay for you
-- Use built-in shell/file tools (SDK `tools: ['mcp']` only exposes Harvey’s custom tools)
-- Replay a failed turn (`enableAgentRetries: false`) so a confirm cannot double-fire from a retry
+- Use the SDK's built-in shell or file tools (`tools: ['mcp']` exposes only Harvey's six tools)
+- Replay a failed turn (`enableAgentRetries: false`), so a confirmation can't fire twice
 
-“Add to Cart” and “Proceed to checkout” are treated as intermediate and do not ask. “Place your order” / “Buy Now” do.
+“Add to Cart” and “Proceed to checkout” count as intermediate steps and don't ask. “Place your order” and “Buy Now” do.
 
-## Tests
+## Voice
+
+- **Spoken replies:** requests made by voice (mic, Option+J, Siri) always get a spoken reply: the final answer, cut at a sentence end around 400 characters. Typed requests are spoken only when **Speak** is on.
+- **Interrupt:** tapping the mic or pressing **Option+J** while Harvey is speaking stops the speech and starts listening.
+- **On-device:** recognition runs on this Mac with Apple's `SpeechAnalyzer`. The mic is open only while the robot shows green listening eyes, and nearby voices are heard too.
+- **Confirmations by voice:** for spoken requests Harvey reads the question aloud and listens for a short, exact answer.
+  - **“No”, “cancel”, or “stop”** cancels any confirmation.
+  - **“Yes”, “confirm”, “do it”, or “go ahead”** approves only a button that is already gated as a final action, uses send, delete, remove, or unsubscribe, and contains no money words, currency symbols, or digits.
+  - Everything else needs a click on **Confirm**: buy, order, pay, checkout, transfer, book, subscribe, labels such as “Send $20”, generic Submit or Confirm buttons, and forms with password or card fields. Harvey says “Click Confirm to go ahead, or say cancel.”
+  - `voiceMayApprove` in `src/gate.ts` decides this from the clicked button's label, never from what you said.
+
+Voice setup:
+
+- **Microphone:** the first time you tap the mic, macOS asks whether **“Electron”** may use the microphone → **Allow**. If you denied it, turn on **Electron** in System Settings › Privacy & Security › Microphone. Reinstalling or upgrading `node_modules/electron` can make macOS ask again. No Speech Recognition permission is needed.
+- **Natural voice (optional):** System Settings › Accessibility › Spoken Content › System Voice › **Manage Voices…** → English (US), for example **Ava (Premium)** or **Zoe (Premium)**, then select it as the System Voice. Harvey speaks with the system voice.
+- **Bluetooth headphones (optional):** with Beats or similar, set System Settings › Sound › Input to the Mac's built-in microphone. Otherwise the headphones drop to call-quality audio while Harvey listens, and listening starts about a second later.
+- **Problems:** if listening can't start, Harvey shows a **Voice** card with the fix, for example rebuilding the helper (`npm run build`, then restart Harvey) or turning microphone access back on.
+
+## How it works
+
+- **Window:** Electron, frameless, transparent and always on top (420×640). The renderer is sandboxed (`contextIsolation`, no Node, strict CSP, plain-text rendering) and never gets the mic or network.
+- **Brain:** one Grok Build agent per chat through `@cursor/sdk`, in a throwaway temp folder. Harvey's instructions are written there as `AGENTS.md` (loaded with `settingSources: ['project']`), because the SDK's `systemPrompt` option is gated per account.
+- **Hands:** six custom tools: `browser_open`, `browser_snapshot`, `browser_click`, `browser_type`, `open_app` and `set_volume`. The browser tools use `playwright-core` with your installed Chrome (`channel: 'chrome'`) and a persistent profile. The Mac tools call `open -a` and `osascript` through `execFile`, never a shell.
+- **Confirmation gate:** `src/gate.ts` decides what counts as a final action, a sensitive field, or a voice-approvable button, and `src/browser.ts` asks before acting. The check lives in Harvey's tool code because the SDK has no human-approval step for custom tools.
+- **Instant commands:** `src/quick.ts` matches volume, mute, unmute and open-app phrases and runs them directly. An app counts as installed if it's in `/Applications`, `/System/Applications`, `/System/Applications/Utilities` or `~/Applications`.
+- **Listening:** each mic session spawns `out/harvey-listen` (built from `native/listen.swift`), which streams partial and final text as JSON lines and exits after about a second of silence.
+- **Siri:** a Unix socket at `~/Library/Application Support/Harvey/harvey.sock` (mode `0600`), recreated on start and removed on quit. There's no `harvey://` URL scheme, so web pages can't trigger Harvey.
+- **Speech:** `/usr/bin/say`, with text passed on stdin.
+
+## Setup details and troubleshooting
+
+Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, Xcode Command Line Tools (`xcrun swiftc`), Node.js **22.13+** (Homebrew `node@22`), and a Grok Build account.
+
+| Path | Holds |
+| --- | --- |
+| `~/Library/Application Support/Harvey/settings.json` | The chosen model |
+| `~/Library/Application Support/Harvey/browser` | Harvey's Chrome profile. Log in to Amazon and other sites here once; sessions persist. |
+| `~/Library/Application Support/Harvey/harvey.sock` | The Siri socket, while Harvey runs |
+
+- **Sign-in:** Harvey uses your Grok Build account but signs in separately, through the SDK, with a one-time browser approval. It doesn't reuse the Grok Build app's session.
+- **Slow replies:** pick a **Fast** variant (for example **Grok 4.7 Low Fast**) rather than **Auto Intelligence**. Instant commands skip the model entirely.
+- **“Could not register Option+H” (or Option+J):** another app owns the shortcut. Use the window, the mic button, or Siri, or free the shortcut.
+- **Siri says Harvey is not running:** start it with `npm start`. The Shortcut doesn't launch Harvey.
+- **“Could not read … settings.json”:** delete the file and pick a model again.
+- **First start is slow or Electron is missing:** `npm install --ignore-scripts` skips Electron's download, so the first `npm start` fetches it. If that fails, follow the fix Electron prints.
+
+## Development
 
 ```sh
 export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
-npm test
+npm run build   # TypeScript → out/, Swift helper → out/harvey-listen
+npm test        # clean build + offline tests
+npm start       # build + launch
 ```
 
-Offline only: gate rules, headless Chrome against local HTML fixtures, a fake Grok Build SDK, and a fake speech helper. No real websites, no microphone.
+Tests are offline only: gate rules, quick-command parsing, headless Chrome against local HTML fixtures, a fake Grok Build SDK, and a fake speech helper. No real websites, accounts, or microphone.
 
 Check the speech helper without a microphone:
 
@@ -94,8 +125,65 @@ say -o /tmp/harvey-check.aiff "Order more paper towels" && out/harvey-listen /tm
 # {"type":"final","text":"Order more paper towels."}
 ```
 
-## Safety limits (v1)
+```text
+src/main.ts          Window, Option+H/Option+J, Siri socket, voice state, IPC, settings
+src/agent.ts         Grok Build session, model list, Harvey's six tools
+src/browser.ts       Playwright Chrome profile: open, snapshot, click, type
+src/gate.ts          Final-action, sensitive-field and voice-approval rules (pure)
+src/quick.ts         Instant local commands (volume, mute, open app)
+src/mac.ts           open -a and osascript volume via execFile
+src/listen.ts        Mic sessions through the speech helper; yes/no reply parsing
+src/speech.ts        /usr/bin/say wrapper and spoken-reply trimming
+src/preload.ts       Bridge between the window and the main process
+native/listen.swift  Swift SpeechAnalyzer helper; npm run build compiles it to out/harvey-listen
+ui/                  index.html, app.js, style.css (cards, robot, mic, input bar)
+tests/               node --test suites and local HTML fixtures
+docs/                siri-shortcut.md
+```
 
-- Confirmation lives inside Harvey’s tool code; the SDK does not provide a human-approval step for custom tools.
-- Socket access is local Unix + `0600`, not a custom URL scheme.
-- No packaging/signing in v1 — run with `npm start`.
+## Credits and sources
+
+### Reference projects
+
+Harvey's design is based on two open-source desktop voice agents, used as reference projects: talk to your computer and it acts, while asking before anything final. Harvey is not a git fork of either and contains no code from them.
+
+- **[OpenDive](https://github.com/sahilmahendrakar/opendive)**: “Talk to your Mac. It acts while you're still talking.”
+- **[Freefall](https://github.com/walidboulanouar/freefall)**: “Talk, it clicks.”
+
+### Origin
+
+Harvey is an original project. It started on 21 December 2026 in an empty folder, while the author was working on an earlier private project, when he wanted an assistant he could tell: “hey … Harvey, perform XYZ, go to Amazon, do something.”
+
+Code copied and adapted from the author's earlier private project (not published):
+
+- The Grok Build SDK wrapper, now in `src/agent.ts` (Node 22.13 check, model and variant list, a temp folder with `JsonlLocalAgentStore` per agent, `enableAgentRetries: false`, the user-facing error class, and the fake-SDK interface for tests)
+- The `say` helper, `LocalSpeech` in `src/speech.ts`, which pipes text to `/usr/bin/say` on stdin
+- The `tsconfig.json` settings and the offline test style (`node --test` with a fake SDK)
+
+The test pages in `tests/fixtures/` were written for this repo.
+
+### Inspiration
+
+- **OpenAI Skydive:** research into it shaped Harvey and the author's earlier project. Freefall describes itself as an open-source alternative to it.
+- **The author's earlier private project:** its confirm-before-acting design inspired Harvey's rule of asking before anything final. The gate code itself is new.
+- **ChatGPT's desktop app:** the first window was planned as “a small, always-on-top chat window, similar to ChatGPT's desktop app.”
+- **The current look:** a reference screenshot provided by the author (glass task cards with status checks, a cloud-headed pixel robot with a `>_` chest, a pill input bar). Harvey's robot is an original pixel drawing in that style.
+
+### Built with
+
+| Component | Version | Used for |
+| --- | --- | --- |
+| [Grok Build TypeScript SDK](https://cursor.com/docs/sdk/typescript) (`@cursor/sdk`) | 1.6.1 | Sign-in, model list, agent runs, custom tools |
+| [Electron](https://www.electronjs.org/) | 45.8.2 | Window, [global shortcuts](https://www.electronjs.org/docs/latest/api/global-shortcut) |
+| [Playwright](https://playwright.dev/) (`playwright-core`) | 1.66.1 | Driving Chrome through a [persistent context](https://playwright.dev/docs/api/class-browsertype) |
+| [TypeScript](https://www.typescriptlang.org/) | 5.8.3 | Source language |
+| [Node.js](https://nodejs.org/) with [`node:test`](https://nodejs.org/api/test.html) | 22.13+ (`@types/node` 22.15.3) | Build and tests ([Homebrew `node@22`](https://formulae.brew.sh/formula/node@22)) |
+| [Swift](https://www.swift.org/) (`xcrun swiftc`, Xcode Command Line Tools) | Installed toolchain | Compiling the speech helper |
+| [Apple SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer) | macOS 26 | On-device speech recognition in `native/listen.swift` |
+| [Google Chrome](https://www.google.com/chrome/) | Installed copy | Harvey's browser |
+| macOS `say`, `osascript`, `open` | Built in | Speech, volume, opening apps (see `man say`, `man osascript`, `man open`) |
+| [Apple Shortcuts](https://support.apple.com/guide/shortcuts-mac/welcome/mac) and Siri | Built in | “Hey Siri, Harvey” |
+
+## License
+
+No license yet: there is no `LICENSE` file, so no reuse terms have been granted.

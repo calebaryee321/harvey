@@ -112,6 +112,18 @@ test('a chat reply stays on the device', async () => {
   assert.deepEqual(await answer, { kind: 'reply', text: 'You’re welcome.' });
 });
 
+test('terminal and command line requests go to Grok Build without asking the device', async () => {
+  const { brain, helpers } = setup();
+  for (const text of [
+    'Open the command line and check how much storage I have left',
+    'use the terminal to check my disk space',
+    'run a command to show my battery'
+  ]) {
+    assert.deepEqual(await brain.ask(text, noTools), { kind: 'escalate' }, text);
+  }
+  assert.equal(helpers.length, 0);
+});
+
 test('play, pause and watch requests go to Grok Build without asking the device', async () => {
   const { brain, helpers } = setup();
   for (const text of ['Play the first video in JW Library', 'pause the video', 'Resume', 'watch the broadcast', 'listen to the Bible reading']) {

@@ -13,6 +13,7 @@ import type {
 import { ALLOWED_APPS, APP_KEYS, HarveyApps, formatAppSnapshot } from './apps';
 import { HarveyBrowser, formatSnapshot, type ConfirmFn } from './browser';
 import { openApp, setVolume } from './mac';
+import { HarveyTerminal } from './terminal';
 
 /** A failure whose message is written for the user. */
 export class HarveyError extends Error {}
@@ -59,11 +60,13 @@ export interface AgentCallbacks {
 
 const SYSTEM_PROMPT = [
   'You are Harvey, a personal macOS desktop assistant.',
-  'Use only the provided custom tools: browser_open, browser_snapshot, browser_click, browser_type, app_snapshot, app_press, app_type, app_key, open_app, set_volume.',
+  'Use only the provided custom tools: browser_open, browser_snapshot, browser_click, browser_type, app_snapshot, app_press, app_type, app_key, open_app, set_volume, run_command.',
   'Inside these Mac apps only: ' + ALLOWED_APPS.join(', ') + ', you can read and act with app_snapshot, app_press, app_type and app_key. Call app_snapshot before acting and again after each press to see the result; if a ref is stale, call app_snapshot again. Never guess what an unlabeled control does. Other apps can only be opened with open_app.',
   'Pressing a video in JW Library plays it in a player with no readable controls: use app_key space to pause or resume, and escape to close the player.',
   'If an app shows too little to act on, use its website in Harvey Chrome instead (jw.org for JW Library).',
-  'You cannot run shell commands, read the user screen outside Harvey Chrome and those apps, or type passwords or card details.',
+  'To check things on this Mac, such as free storage, battery, the macOS version or folder sizes, run a terminal command with run_command. The user must allow each command first, so prefer one short read-only command such as df -h /, du -sh ~/Downloads, sw_vers or pmset -g batt, and say in reason, in plain words, what it does. Never use sudo: tell the user to run it in Terminal themselves. If the user denies a command, do not retry it. Summarize the result in plain language, for example "You have 165 GB free of 460 GB."',
+  'If the user asks to open the command line or Terminal, you may also open_app Terminal, but run commands yourself with run_command and report the result here.',
+  'You cannot read the user screen outside Harvey Chrome and those apps, or type passwords or card details.',
   'Before buying, paying, ordering, sending, deleting, moving to Trash, submitting, booking, transferring, donating, starting a free trial or unsubscribing, Harvey will ask the user to confirm in the app — do not try to bypass that.',
   'Requests are often dictated: write spoken email addresses as addresses, so "abcdxx at example.com" or "john dot smith at gmail dot com" means abcdxx@example.com or john.smith@gmail.com.',
   'To email with Gmail, open https://mail.google.com/mail/?view=cm&fs=1&to=ADDRESS&su=SUBJECT&body=BODY (URL-encoded) so the draft is filled in, check it with browser_snapshot, then click Send.',
@@ -108,7 +111,7 @@ function asString(value: SDKJsonValue | undefined, field: string): string {
   return value;
 }
 
-export function createHarveyTools(browser: HarveyBrowser, apps: HarveyApps): Record<string, SDKCustomTool> {
+export function createHarveyTools(browser: HarveyBrowser, apps: HarveyApps, terminal: HarveyTerminal): Record<string, SDKCustomTool> {
   return {
     browser_open: {
       description: 'Open an http or https URL in Harvey\'s Chrome window.',
@@ -219,6 +222,18 @@ export function createHarveyTools(browser: HarveyBrowser, apps: HarveyApps): Rec
         if (typeof level === 'number') return setVolume(level);
         throw new HarveyError('set_volume level must be an integer 0-100 or "mute".');
       }
+    },
+    run_command: {
+      description: 'Run one zsh command on this Mac after the user allows it: home folder, no input, 60 second limit. Returns the exit code and output (first 8000 characters). sudo is refused.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          command: { type: 'string', description: 'The exact command, for example df -h /' },
+          reason: { type: 'string', description: 'Short plain-language purpose shown to the user, for example "Check how much storage is free"' }
+        },
+        required: ['command', 'reason']
+      },
+      execute: async args => terminal.run(asString(args.command, 'command'), asString(args.reason, 'reason'))
     }
   };
 }
@@ -254,6 +269,7 @@ export class HarveySession {
   private run?: HarveyRun;
   private readonly browser: HarveyBrowser;
   private readonly apps: HarveyApps;
+  private readonly terminal: HarveyTerminal;
   private model: ModelSelection;
 
   constructor(
@@ -261,11 +277,13 @@ export class HarveySession {
     model: ModelSelection,
     private readonly callbacks: AgentCallbacks,
     browser?: HarveyBrowser,
-    apps?: HarveyApps
+    apps?: HarveyApps,
+    terminal?: HarveyTerminal
   ) {
     this.model = model;
     this.browser = browser ?? new HarveyBrowser({ confirm: callbacks.confirm });
     this.apps = apps ?? new HarveyApps(callbacks.confirm);
+    this.terminal = terminal ?? new HarveyTerminal(callbacks.confirm, text => callbacks.onStep?.(text));
   }
 
   setModel(model: ModelSelection): void {
@@ -287,7 +305,7 @@ export class HarveySession {
         settingSources: ['project'],
         store: new this.sdk.JsonlLocalAgentStore(this.dir),
         enableAgentRetries: false,
-        customTools: createHarveyTools(this.browser, this.apps)
+        customTools: createHarveyTools(this.browser, this.apps, this.terminal)
       }
     });
     return this.agent;
@@ -316,6 +334,7 @@ export class HarveySession {
   }
 
   async stop(): Promise<void> {
+    this.terminal.stop();
     const run = this.run;
     if (run && run.status === 'running') await run.cancel();
   }

@@ -15,6 +15,7 @@ import {
 } from '../src/agent';
 import { HarveyApps } from '../src/apps';
 import { HarveyBrowser } from '../src/browser';
+import { HarveyTerminal } from '../src/terminal';
 
 const event = (fields: object) => ({ agent_id: 'agent-1', run_id: 'run-1', ...fields }) as unknown as SDKMessage;
 const text = (value: string) => event({
@@ -165,6 +166,7 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
   assert.deepEqual(options.local!.settingSources, ['project']);
   assert.match(seen.rulesDuringRun, /You are Harvey/);
   assert.match(seen.rulesDuringRun, /Inside these Mac apps only: JW Library, Music, Finder/);
+  assert.match(seen.rulesDuringRun, /run a terminal command with run_command\. The user must allow each command first/);
   assert.equal(options.local!.enableAgentRetries, false);
   assert.ok(options.local!.customTools);
   assert.deepEqual(Object.keys(options.local!.customTools!).sort(), [
@@ -177,6 +179,7 @@ test('a turn runs with tools [mcp], retries off, Harvey custom tools, then remov
     'browser_snapshot',
     'browser_type',
     'open_app',
+    'run_command',
     'set_volume'
   ]);
   assert.ok(folder.startsWith(join(tmpdir(), 'harvey-grok-build-')), folder);
@@ -257,9 +260,9 @@ test('New chat disposes the agent and deletes the temporary folder', async () =>
   await session.dispose();
 });
 
-test('createHarveyTools exposes the ten Harvey tools', () => {
+test('createHarveyTools exposes the eleven Harvey tools', () => {
   const browser = new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-tools-' + Date.now()), confirm: async () => true });
-  const tools = createHarveyTools(browser, new HarveyApps(async () => true));
+  const tools = createHarveyTools(browser, new HarveyApps(async () => true), new HarveyTerminal(async () => false));
   assert.deepEqual(Object.keys(tools).sort(), [
     'app_key',
     'app_press',
@@ -270,8 +273,22 @@ test('createHarveyTools exposes the ten Harvey tools', () => {
     'browser_snapshot',
     'browser_type',
     'open_app',
+    'run_command',
     'set_volume'
   ]);
+});
+
+test('run_command passes the command and reason to the permission check', async () => {
+  const browser = new HarveyBrowser({ headless: true, userDataDir: join(tmpdir(), 'harvey-tools-' + Date.now()), confirm: async () => true });
+  const prompts: string[] = [];
+  const terminal = new HarveyTerminal(async request => {
+    prompts.push(request.message + ': ' + request.command?.text);
+    return false;
+  });
+  const tools = createHarveyTools(browser, new HarveyApps(async () => true), terminal);
+  assert.equal(await tools.run_command.execute({ command: 'df -h /', reason: 'Check free storage' }, {}), 'The user denied this command.');
+  assert.deepEqual(prompts, ['Check free storage: df -h /']);
+  await assert.rejects(() => Promise.resolve(tools.run_command.execute({ command: 'df -h /' }, {})), /reason must be a non-empty string/);
 });
 
 test('the SDK is refused on Node older than 22.13', () => {

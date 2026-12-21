@@ -20,6 +20,10 @@ export interface ConfirmRequest {
   readonly context?: string;
   /** PNG data URL of the outlined element. */
   readonly image?: string;
+  /** run_command only: the exact command, shown in full with Allow and Deny. `message` is the reason. */
+  readonly command?: { readonly text: string; readonly risky: boolean };
+  /** An unanswered request counts as declined after this many milliseconds. */
+  readonly timeoutMs?: number;
 }
 
 export type ConfirmFn = (request: ConfirmRequest) => Promise<boolean>;

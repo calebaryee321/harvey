@@ -21,9 +21,10 @@ import { LocalListener, isStopCommand, parseConfirmReply } from './listen';
 import { parseQuickCommand, runQuickCommand } from './quick';
 import { LocalSpeech, spokenReply } from './speech';
 import { stopAll } from './stop';
+import { HarveyTerminal } from './terminal';
 
 interface ThreadItem {
-  readonly kind: 'user' | 'assistant' | 'step' | 'error';
+  readonly kind: 'user' | 'assistant' | 'step' | 'output' | 'error';
   readonly text: string;
 }
 
@@ -75,7 +76,8 @@ const listener = new LocalListener();
 // One Chrome window for both brains.
 const browser = new HarveyBrowser({ confirm: askConfirm });
 const apps = new HarveyApps(askConfirm);
-const localTools = createHarveyTools(browser, apps);
+const terminal = new HarveyTerminal(askConfirm, text => push('output', text));
+const localTools = createHarveyTools(browser, apps, terminal);
 const brain = new LocalBrain(brainNotice);
 
 function push(kind: ThreadItem['kind'], text: string): void {
@@ -144,7 +146,9 @@ function answerConfirm(text: string): void {
     confirmResolver?.(reply === 'yes');
     return;
   }
-  status = reply === 'yes' ? 'This one needs a click on Confirm. Or say cancel.' : 'Say yes or no, or use the buttons.';
+  status = reply === 'yes'
+    ? 'This one needs a click on ' + (pendingConfirm?.command ? 'Allow' : 'Confirm') + '. Or say cancel.'
+    : 'Say yes or no, or use the buttons.';
   publish();
   if (speech.supported) speech.speak(status);
 }
@@ -204,13 +208,17 @@ function askConfirm(request: ConfirmRequest): Promise<boolean> {
   publish();
   if ((voiceTurn || speak) && speech.supported) {
     const listen = voiceTurn || conversation;
-    const hint = !listen ? '' : request.voiceApproval ? ' Say yes or no.' : ' Click Confirm to go ahead, or say cancel.';
-    speakThen(request.message + hint, () => {
+    const allow = request.command ? 'Allow' : 'Confirm';
+    const hint = !listen ? '' : request.voiceApproval ? ' Say yes or no.' : ' Click ' + allow + ' to go ahead, or say cancel.';
+    const question = request.command ? 'Harvey needs permission to run a command.' : request.message;
+    speakThen(question + hint, () => {
       if (listen && confirmResolver) startListening();
     });
   }
   return new Promise(resolve => {
+    const timer = request.timeoutMs === undefined ? undefined : setTimeout(() => confirmResolver?.(false), request.timeoutMs);
     confirmResolver = accepted => {
+      clearTimeout(timer);
       pendingConfirm = null;
       confirmResolver = undefined;
       speech.stop();
@@ -272,7 +280,7 @@ async function ensureSession(): Promise<HarveySession> {
       confirm: askConfirm,
       onText: text => push('assistant', text),
       onStep: step => push('step', step)
-    }, browser, apps);
+    }, browser, apps, terminal);
   } else {
     session.setModel(choice.selection);
   }
@@ -535,6 +543,7 @@ app.on('will-quit', () => {
   if (existsSync(SOCKET_PATH)) {
     try { unlinkSync(SOCKET_PATH); } catch { /* best effort */ }
   }
+  terminal.stop();
   void session?.dispose();
   void browser.close();
 });

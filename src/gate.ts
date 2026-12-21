@@ -1,4 +1,4 @@
-/** Pure confirmation rules for browser clicks, app presses and form submits. No I/O. */
+/** Pure confirmation rules for browser clicks, app presses, form submits and terminal commands. No I/O. */
 
 const FINAL_ACTION =
   /\b(buy(\s+now)?|place(\s+your)?\s+order|pay(\s+now)?|purchase|subscribe|send|delete|remove|submit|book|transfer|unsubscribe|confirm(\s+purchase)?|complete(\s+purchase)?|place\s+order|move\s+to\s+(the\s+)?trash|empty\s+(the\s+)?trash|donate|free\s+trial)\b/i;
@@ -10,6 +10,13 @@ const MAY_SPEND_MONEY =
 
 const SENSITIVE_NAME =
   /\b(password|passcode|passwd|card|cc[-_]?num|credit|debit|cvv|cvc|ssn|social|security[-_]?code|cardnumber|card[-_]?number)\b/i;
+
+/** Case-insensitive because macOS finds /bin/rm for `RM` too. `mv` and `cp` always count: a pure rule can't see whether the target exists. */
+const RISKY_COMMAND =
+  /\b(?:rm|rmdir|unlink|shred|srm|truncate|mv|cp|chmod|chown|chgrp|dd|mkfs|newfs\w*|kill|killall|pkill|shutdown|reboot|halt|sudo)\b|\bdiskutil\s+(?:\w*erase|partitiondisk|zerodisk|randomdisk|reformat|apfs\s+delete)|\bfind\b.*\s-delete\b|\|\s*(?:ba|z)?sh\b/i;
+
+/** Redirection into a file (`>`, `>>`, `&>`, `>|`), but not `2>&1` or `> /dev/null`. */
+const WRITES_FILE = /(?<!>)>>?\|?(?![>&]|\s*\/dev\/null\b)/;
 
 export interface FieldAttrs {
   readonly type?: string;
@@ -64,4 +71,9 @@ export function needsClickConfirmation(label: string): boolean {
 /** Submitting a form that contains a sensitive field needs confirmation. */
 export function needsSubmitConfirmation(fields: readonly FieldAttrs[]): boolean {
   return fields.some(isSensitiveField);
+}
+
+/** True when a terminal command may change or delete things. Only adds a warning: every command needs Allow. */
+export function isRiskyCommand(command: string): boolean {
+  return RISKY_COMMAND.test(command) || WRITES_FILE.test(command);
 }

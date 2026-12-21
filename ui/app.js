@@ -6,7 +6,12 @@ const cardTemplate = document.getElementById('card-template');
 const statusEl = document.getElementById('status');
 const statusText = document.getElementById('status-text');
 const confirmEl = document.getElementById('confirm');
+const confirmHeading = document.getElementById('confirm-heading');
 const confirmText = document.getElementById('confirm-text');
+const confirmCommand = document.getElementById('confirm-command');
+const confirmWarning = document.getElementById('confirm-warning');
+const confirmYes = document.getElementById('confirm-yes');
+const confirmNo = document.getElementById('confirm-no');
 const confirmImage = document.getElementById('confirm-image');
 const confirmPlace = document.getElementById('confirm-place');
 const confirmContext = document.getElementById('confirm-context');
@@ -171,9 +176,14 @@ function setDetail(el, text) {
 
 /** The image is a PNG data URL made by the main process; the CSP allows no other image source. */
 function renderConfirm(request) {
-  const { message = '', place = '', context = '', image = '' } = request || {};
+  const { message = '', place = '', context = '', image = '', command } = request || {};
   confirmEl.hidden = !request;
+  setText(confirmHeading, command ? 'Harvey wants to run a terminal command' : 'Confirm');
   setText(confirmText, message);
+  setDetail(confirmCommand, command ? command.text : '');
+  confirmWarning.hidden = !(command && command.risky);
+  setText(confirmYes, command ? 'Allow' : 'Confirm');
+  setText(confirmNo, command ? 'Deny' : 'Cancel');
   setDetail(confirmPlace, place);
   setDetail(confirmContext, context);
   const src = image.startsWith('data:image/png;base64,') ? image : '';
@@ -220,7 +230,9 @@ function applyState(state) {
   render();
   renderConfirm(state.pendingConfirm);
   confirmHint.hidden = !(hearing && state.pendingConfirm);
-  setText(confirmHint, state.confirmByVoice ? 'Listening… say yes or no.' : 'Listening… say cancel, or click Confirm.');
+  setText(confirmHint, state.confirmByVoice
+    ? 'Listening… say yes or no.'
+    : 'Listening… say cancel, or click ' + (state.pendingConfirm && state.pendingConfirm.command ? 'Allow' : 'Confirm') + '.');
   robotEl.dataset.state = hearing ? 'listening' : state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
   renderModels(state.models || [], state.modelId || '');
   speakEl.checked = !!state.speak;
@@ -294,8 +306,8 @@ conversationEl.addEventListener('change', () => harvey.setConversation(conversat
 micEl.addEventListener('click', () => harvey.listen());
 // The image takes its height only once decoded, after applyState kept the stack at the bottom.
 confirmImage.addEventListener('load', () => { stackEl.scrollTop = stackEl.scrollHeight; });
-document.getElementById('confirm-yes').addEventListener('click', () => harvey.confirm(true));
-document.getElementById('confirm-no').addEventListener('click', () => harvey.confirm(false));
+confirmYes.addEventListener('click', () => harvey.confirm(true));
+confirmNo.addEventListener('click', () => harvey.confirm(false));
 
 window.addEventListener('harvey-focus-input', () => {
   inputEl.focus();

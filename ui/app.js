@@ -1,24 +1,160 @@
 /* global harvey */
 
-const threadEl = document.getElementById('thread');
+const stackEl = document.getElementById('stack');
+const cardsEl = document.getElementById('cards');
+const cardTemplate = document.getElementById('card-template');
 const statusEl = document.getElementById('status');
-const modelEl = document.getElementById('model');
-const speakEl = document.getElementById('speak');
+const statusText = document.getElementById('status-text');
 const confirmEl = document.getElementById('confirm');
 const confirmText = document.getElementById('confirm-text');
+const robotEl = document.getElementById('robot');
+const composerEl = document.getElementById('composer');
 const inputEl = document.getElementById('input');
 const sendEl = document.getElementById('send');
+const menuButton = document.getElementById('menu-button');
+const menuEl = document.getElementById('menu');
+const modelEl = document.getElementById('model');
+const speakEl = document.getElementById('speak');
 const signInEl = document.getElementById('sign-in');
+const stopEl = document.getElementById('stop');
 
-function renderThread(thread) {
-  threadEl.replaceChildren();
-  for (const item of thread) {
-    const row = document.createElement('div');
-    row.className = 'item ' + item.kind;
-    row.textContent = item.text;
-    threadEl.appendChild(row);
+// Status strings from src/main.ts that a task card already conveys.
+const QUIET_STATUSES = new Set([
+  'Ready.', 'Working…', 'Done.', 'Error.', 'Stopped.',
+  'Waiting for confirmation…', 'Confirmed.', 'Cancelled.'
+]);
+const STATE_LABELS = { running: 'Working', done: 'Done', waiting: 'Needs confirmation', failed: 'Failed or stopped' };
+const INLINE_TITLE_MAX = 24;
+
+const ROBOT_COLORS = {
+  o: '#141838', B: '#5672f2', L: '#8099ff', D: '#3c53c9',
+  V: '#20234a', W: '#e6ecff', E: '#7fe6f7', A: '#ffc145'
+};
+const ROBOT_SPRITE = [
+  '........ooooo.................',
+  '.......oLLLLLo...ooooo........',
+  '......oLLBBBBLo.oLLLLLo.......',
+  '......oLBBBBBBLoLLBBBBLo......',
+  '.....oLBBBBBBBBLLBBBBBDo......',
+  '.....oLBBBBBBBBBBBBBBBDo......',
+  '..oooLBBBBBBBBBBBBBBBBBBooo...',
+  '.oLLLLBBBBBBBBBBBBBBBBBBLLLo..',
+  '.oLBBBBVVVVVVVVVVVVVVVVBBBBLo.',
+  'oLBBBBVVVVVVVVVVVVVVVVVVBBBDo.',
+  'oLBBBBVVVVVVVVVVVVVVVVVVBBBBDo',
+  'oBBBBBVVVVVVVVVVVVVVVVVVBBBBDo',
+  '.oBBBBVVVVVVVVVVVVVVVVVVBBBDo.',
+  '.oDBBBVVVVVVVVVVVVVVVVVVBBBDo.',
+  '..oDBBVVVVVVVVVVVVVVVVVVBBDo..',
+  '...oBBBVVVVVVVVVVVVVVVVBBDo...',
+  '....oBBBBBDDBBBBBBDDBBBBDo....',
+  '....oDDDDDooDDDDDDooDDDDDo....',
+  '.....ooooDDDDDDDDDDDDoooo.....',
+  '....oLBBoBBBWBBBBBBBDoBBDo....',
+  '....oLBBoBBBBWBBBBBBDoBBDo....',
+  '....oBBDoBBBWBBWWWBBDoBDDo....',
+  '.....ooooDBBBBBBBBBBDoooo.....',
+  '........oDDDDDDDDDDDDo........',
+  '........ooBBBooooBBBoo........',
+  '.........oDDDo..oDDDo.........',
+  '.........ooooo..ooooo.........'
+];
+const ROBOT_EYES = {
+  idle: { color: 'E', rects: [[8, 11, 1, 1], [12, 11, 1, 1], [9, 12, 3, 1], [17, 11, 1, 1], [21, 11, 1, 1], [18, 12, 3, 1]] },
+  working: { color: 'E', rects: [[9, 10, 2, 3], [18, 10, 2, 3]] },
+  alert: { color: 'A', rects: [[9, 9, 3, 4], [18, 9, 3, 4]] }
+};
+
+let latest = null;
+let busy = false;
+const expanded = new Set();
+
+function svg(tag, attrs) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+  return el;
+}
+
+function drawRobot() {
+  ROBOT_SPRITE.forEach((row, y) => {
+    for (let x = 0; x < row.length;) {
+      let end = x + 1;
+      while (row[end] === row[x]) end++;
+      if (row[x] !== '.') robotEl.appendChild(svg('rect', { x, y, width: end - x, height: 1, fill: ROBOT_COLORS[row[x]] }));
+      x = end;
+    }
+  });
+  for (const [state, eyes] of Object.entries(ROBOT_EYES)) {
+    const group = svg('g', { class: 'eyes eyes-' + state, fill: ROBOT_COLORS[eyes.color] });
+    for (const [x, y, width, height] of eyes.rects) group.appendChild(svg('rect', { x, y, width, height }));
+    robotEl.appendChild(group);
   }
-  threadEl.scrollTop = threadEl.scrollHeight;
+}
+
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function buildCards(thread) {
+  const cards = [];
+  for (const item of thread) {
+    if (item.kind === 'user') {
+      cards.push({ title: item.text, items: [] });
+      continue;
+    }
+    if (!cards.length) cards.push({ title: 'Harvey', items: [] });
+    cards[cards.length - 1].items.push(item);
+  }
+  return cards;
+}
+
+function cardState(card, isLast, state) {
+  if (isLast && state.pendingConfirm) return 'waiting';
+  if (isLast && state.busy) return 'running';
+  return card.items.some(item => item.kind === 'error') ? 'failed' : 'done';
+}
+
+function cardSummary(card, cardStatus) {
+  if (cardStatus === 'waiting') return 'Waiting for your confirmation';
+  const last = card.items[card.items.length - 1];
+  if (last) return last.text.replace(/\s+/g, ' ').trim();
+  return cardStatus === 'running' ? 'Working…' : '';
+}
+
+function syncItems(body, items) {
+  while (body.children.length > items.length) body.lastElementChild.remove();
+  items.forEach((item, index) => {
+    const row = body.children[index] || body.appendChild(document.createElement('p'));
+    row.className = 'item item-' + item.kind;
+    setText(row, item.text);
+  });
+}
+
+function updateCard(el, card, cardStatus, open) {
+  const inline = card.title.length <= INLINE_TITLE_MAX;
+  el.className = 'card glass state-' + cardStatus + (inline ? ' inline' : '') + (open ? ' open' : '');
+  el.querySelector('.card-head').setAttribute('aria-expanded', String(open));
+  el.querySelector('.card-icon').setAttribute('aria-label', STATE_LABELS[cardStatus]);
+  setText(el.querySelector('.card-title'), card.title);
+  setText(el.querySelector('.card-sub'), cardSummary(card, cardStatus));
+  const body = el.querySelector('.card-body');
+  body.hidden = !open;
+  if (open) syncItems(body, card.items);
+}
+
+function render(follow) {
+  const state = latest;
+  const atBottom = stackEl.scrollHeight - stackEl.scrollTop - stackEl.clientHeight < 24;
+  const cards = buildCards(state.thread || []);
+  if (cards.length < cardsEl.children.length) expanded.clear();
+  while (cardsEl.children.length > cards.length) cardsEl.lastElementChild.remove();
+  cards.forEach((card, index) => {
+    const el = cardsEl.children[index] || cardsEl.appendChild(cardTemplate.content.firstElementChild.cloneNode(true));
+    updateCard(el, card, cardState(card, index === cards.length - 1, state), expanded.has(index));
+  });
+  setText(statusText, state.status || '');
+  statusEl.hidden = !state.status || (cards.length > 0 && QUIET_STATUSES.has(state.status));
+  if (follow && atBottom) stackEl.scrollTop = stackEl.scrollHeight;
 }
 
 function renderModels(models, modelId) {
@@ -34,51 +170,82 @@ function renderModels(models, modelId) {
   modelEl.disabled = models.length === 0;
 }
 
+function updateSend() {
+  sendEl.classList.toggle('stop', busy);
+  sendEl.setAttribute('aria-label', busy ? 'Stop' : 'Send');
+  sendEl.disabled = !busy && !inputEl.value.trim();
+}
+
+function setMenu(open) {
+  menuEl.hidden = !open;
+  menuButton.setAttribute('aria-expanded', String(open));
+}
+
 function applyState(state) {
-  statusEl.textContent = state.status || '';
+  latest = state;
+  busy = !!state.busy;
+  render(true);
+  confirmEl.hidden = !state.pendingConfirm;
+  setText(confirmText, state.pendingConfirm || '');
+  robotEl.dataset.state = state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
   renderModels(state.models || [], state.modelId || '');
-  renderThread(state.thread || []);
   speakEl.checked = !!state.speak;
   speakEl.disabled = !state.speakSupported;
   signInEl.disabled = state.auth === 'logged-in';
   signInEl.textContent = state.auth === 'logged-in' ? 'Signed in' : 'Sign in to Grok Build';
-  sendEl.disabled = !!state.busy;
-  inputEl.disabled = !!state.busy;
-  if (state.pendingConfirm) {
-    confirmEl.classList.remove('hidden');
-    confirmText.textContent = state.pendingConfirm;
-  } else {
-    confirmEl.classList.add('hidden');
-    confirmText.textContent = '';
-  }
+  stopEl.disabled = !busy;
+  inputEl.disabled = busy;
+  updateSend();
 }
 
-document.getElementById('composer').addEventListener('submit', event => {
+composerEl.addEventListener('submit', event => {
   event.preventDefault();
+  if (busy) {
+    harvey.stop();
+    return;
+  }
   const text = inputEl.value.trim();
   if (!text) return;
   harvey.send(text);
   inputEl.value = '';
+  updateSend();
+});
+inputEl.addEventListener('input', updateSend);
+
+cardsEl.addEventListener('click', event => {
+  const head = event.target.closest('.card-head');
+  if (!head) return;
+  const index = Array.prototype.indexOf.call(cardsEl.children, head.parentElement);
+  if (!expanded.delete(index)) expanded.add(index);
+  render(false);
 });
 
-inputEl.addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault();
-    document.getElementById('composer').requestSubmit();
+menuButton.addEventListener('click', () => setMenu(menuEl.hidden));
+document.addEventListener('click', event => {
+  if (!menuEl.hidden && !menuEl.contains(event.target) && !menuButton.contains(event.target)) setMenu(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.isComposing) return;
+  if (!menuEl.hidden) {
+    setMenu(false);
+    menuButton.focus();
+  } else {
+    harvey.hide();
   }
 });
 
-document.getElementById('stop').addEventListener('click', () => harvey.stop());
-document.getElementById('new-chat').addEventListener('click', () => harvey.newChat());
-signInEl.addEventListener('click', () => harvey.signIn());
+signInEl.addEventListener('click', () => { setMenu(false); harvey.signIn(); });
+document.getElementById('new-chat').addEventListener('click', () => { setMenu(false); harvey.newChat(); });
+stopEl.addEventListener('click', () => { setMenu(false); harvey.stop(); });
 modelEl.addEventListener('change', () => harvey.setModel(modelEl.value));
 speakEl.addEventListener('change', () => harvey.setSpeak(speakEl.checked));
 document.getElementById('confirm-yes').addEventListener('click', () => harvey.confirm(true));
 document.getElementById('confirm-no').addEventListener('click', () => harvey.confirm(false));
 
-harvey.onState(applyState);
-harvey.ready();
-
 window.addEventListener('harvey-focus-input', () => {
   inputEl.focus();
 });
+
+drawRobot();
+harvey.onState(applyState);
+harvey.ready();

@@ -8,29 +8,52 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="brand">Harvey</div>
-    <div class="actions">
-      <select id="model" aria-label="Model"></select>
-      <button type="button" id="sign-in">Sign in to Grok Build</button>
-      <button type="button" id="stop">Stop</button>
-      <button type="button" id="new-chat">New chat</button>
-      <label class="speak"><input type="checkbox" id="speak"> Speak</label>
-    </div>
-  </header>
-  <p id="status" class="status" role="status"></p>
-  <main id="thread" class="thread" aria-live="polite"></main>
-  <section id="confirm" class="confirm hidden" aria-live="assertive">
-    <p id="confirm-text"></p>
+  <div id="stack" class="stack" aria-live="polite">
+    <div id="cards" class="cards"></div>
+    <article id="status" class="card glass inline state-info" hidden>
+      <p class="card-head">
+        <span class="card-text"><span class="card-line"><span class="card-icon" aria-hidden="true"></span><span class="card-title">Harvey</span></span><span class="card-sep"> · </span><span id="status-text" class="card-sub"></span></span>
+      </p>
+    </article>
+  </div>
+
+  <section id="confirm" class="confirm glass" aria-live="assertive" hidden>
+    <p class="confirm-title"><span class="card-icon" aria-hidden="true"></span>Confirm</p>
+    <p id="confirm-text" class="confirm-text"></p>
     <div class="confirm-actions">
       <button type="button" id="confirm-yes">Confirm</button>
       <button type="button" id="confirm-no">Cancel</button>
     </div>
   </section>
-  <form id="composer" class="composer">
-    <textarea id="input" rows="2" placeholder="Ask Harvey… (Option+Space to focus; use macOS dictation in this box)" autofocus></textarea>
-    <button type="submit" id="send">Send</button>
+
+  <svg id="robot" class="robot" data-state="idle" viewBox="0 0 30 27" shape-rendering="crispEdges" aria-hidden="true"></svg>
+
+  <form id="composer" class="composer glass">
+    <button type="button" id="menu-button" class="round plus" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="menu">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>
+    </button>
+    <div id="menu" class="menu" hidden>
+      <button type="button" id="sign-in" class="menu-item">Sign in to Grok Build</button>
+      <label class="menu-item">Model <select id="model"></select></label>
+      <label class="menu-item">Speak <input type="checkbox" id="speak"></label>
+      <button type="button" id="new-chat" class="menu-item">New chat</button>
+      <button type="button" id="stop" class="menu-item">Stop</button>
+    </div>
+    <input id="input" type="text" placeholder="Ask Harvey…" aria-label="Message Harvey" autocomplete="off" autofocus>
+    <button type="submit" id="send" class="round send" aria-label="Send" disabled>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path class="icon-send" d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25"/><rect class="icon-stop" x="4.5" y="4.5" width="7" height="7" rx="1.5"/></svg>
+    </button>
   </form>
+
+  <template id="card-template">
+    <article class="card glass">
+      <button type="button" class="card-head" aria-expanded="false">
+        <span class="card-text"><span class="card-line"><span class="card-icon" role="img"></span><span class="card-title"></span></span><span class="card-sep"> · </span><span class="card-sub"></span></span>
+      </button>
+      <div class="card-body" hidden></div>
+    </article>
+  </template>
+
   <script src="app.js"></script>
 </body>
 </html>

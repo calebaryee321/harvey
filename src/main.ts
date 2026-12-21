@@ -171,9 +171,15 @@ async function handleSend(text: string): Promise<void> {
 function showWindow(): void {
   if (!window) return;
   if (window.isMinimized()) window.restore();
+  app.show();
   window.show();
   window.focus();
   window.webContents.send('harvey:focus-input');
+}
+
+function toggleWindow(): void {
+  if (window?.isVisible() && window.isFocused()) app.hide();
+  else showWindow();
 }
 
 function startSocket(): void {
@@ -205,11 +211,14 @@ function createWindow(): void {
   window = new BrowserWindow({
     width: 420,
     height: 640,
-    minWidth: 360,
-    minHeight: 480,
+    resizable: false,
     title: 'Harvey',
     alwaysOnTop: true,
     show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    backgroundColor: '#00000000',
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -240,6 +249,7 @@ function wireIpc(): void {
     if (confirmResolver) {
       confirmResolver(false);
     }
+    if (busy) push('error', 'Stopped.');
     status = 'Stopped.';
     busy = false;
     publish();
@@ -282,13 +292,14 @@ function wireIpc(): void {
     if (!confirmResolver) return;
     confirmResolver(accepted === true);
   });
+  ipcMain.on('harvey:hide', () => app.hide());
 }
 
 app.whenReady().then(() => {
   wireIpc();
   createWindow();
   startSocket();
-  const ok = globalShortcut.register('Alt+Space', () => showWindow());
+  const ok = globalShortcut.register('Alt+Space', toggleWindow);
   if (!ok) {
     status = 'Could not register Option+Space. Use the window or Siri shortcut.';
     publish();

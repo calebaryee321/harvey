@@ -9,6 +9,7 @@ export interface HarveyApi {
   setModel(id: string): void;
   setSpeak(enabled: boolean): void;
   confirm(accepted: boolean): void;
+  hide(): void;
   onState(handler: (state: unknown) => void): () => void;
 }
 
@@ -21,6 +22,7 @@ const api: HarveyApi = {
   setModel: id => ipcRenderer.send('harvey:set-model', id),
   setSpeak: enabled => ipcRenderer.send('harvey:set-speak', enabled),
   confirm: accepted => ipcRenderer.send('harvey:confirm', accepted),
+  hide: () => ipcRenderer.send('harvey:hide'),
   onState: handler => {
     const listener = (_event: Electron.IpcRendererEvent, state: unknown) => handler(state);
     ipcRenderer.on('harvey:state', listener);

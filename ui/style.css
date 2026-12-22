@@ -67,7 +67,7 @@ button { cursor: default; }
   flex-direction: column;
   gap: 10px;
   margin: 0 -16px;
-  padding: 12px 16px 32px;
+  padding: 12px 16px 40px;
   overflow-y: auto;
   mask-image: linear-gradient(to bottom, transparent 0, #000 64px);
 }
@@ -244,7 +244,7 @@ button { cursor: default; }
 
 .confirm {
   flex-shrink: 0;
-  margin: -22px 0 22px;
+  margin: -30px 0 40px;
   padding: 14px 20px 16px;
   border-radius: 28px;
 }
@@ -357,24 +357,41 @@ button { cursor: default; }
 
 /* Robot */
 
-.robot {
-  flex-shrink: 0;
-  align-self: center;
-  width: 105px;
-  height: 94.5px;
-  margin: 0 0 14px;
-  animation: bob 3.2s ease-in-out infinite;
+/* Peeks over the input bar; the dock hides the legs. Motions move in whole sprite pixels (1.5px). */
+.robot-dock {
+  position: absolute;
+  left: 22px;
+  bottom: 100%;
+  width: 45px;
+  height: 33px;
+  clip-path: inset(-12px -12px 0 -12px);
+  pointer-events: none;
 }
 
-.robot[data-state="working"] { animation: hop 0.8s ease-in-out infinite; }
-.robot[data-state="alert"], .robot[data-state="listening"] { animation: none; }
+.robot {
+  display: block;
+  width: 45px;
+  height: 40.5px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
 
-.eyes { display: none; }
+.robot[data-play="hop"] { animation: hop 0.3s steps(3, jump-none); }
+.robot[data-play="bounce"] { animation: jump 0.3s steps(4, jump-none) 2; }
+.robot[data-play="cheer"] { animation: jump 0.4s steps(4, jump-none); }
+.robot[data-play="shake"] { animation: shake 0.12s steps(2, jump-none) 3; }
 
-.robot[data-state="idle"] .eyes-idle,
-.robot[data-state="working"] .eyes-working,
-.robot[data-state="alert"] .eyes-alert,
-.robot[data-state="listening"] .eyes-listening { display: inline; }
+.sparkle { opacity: 0; }
+.robot[data-play="cheer"] .sparkle { animation: twinkle 0.8s steps(1, end); }
+
+.robot[data-state="working"] .eyes { animation: scan 1.6s steps(5, jump-none) infinite; }
+
+.robot[data-state="listening"] .visor {
+  fill: #1d5148;
+  animation: glow 1.4s ease-in-out infinite;
+}
+
+.robot[data-state="alert"] .visor { fill: #4a3412; }
 
 .eyes-listening rect {
   transform-box: fill-box;
@@ -384,14 +401,35 @@ button { cursor: default; }
 
 .eyes-listening rect:nth-child(3n + 2) { animation-delay: -0.45s; }
 
-@keyframes bob { 50% { transform: translateY(-3px); } }
-@keyframes hop { 50% { transform: translateY(-6px); } }
+.robot-say {
+  position: absolute;
+  left: 70px;
+  bottom: calc(100% + 12px);
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--glass-line);
+  border-radius: 12px 12px 12px 4px;
+  background: var(--glass-menu);
+  box-shadow: var(--glass-shadow);
+  font-size: 12.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: say 1.8s ease forwards;
+}
+
+@keyframes hop { 50% { transform: translateY(-3px); } }
+@keyframes jump { 50% { transform: translateY(-4.5px); } }
+@keyframes shake { 25% { transform: translateX(-1.5px); } 75% { transform: translateX(1.5px); } }
+@keyframes twinkle { 0%, 40% { opacity: 1; } 20%, 60%, 100% { opacity: 0; } }
+@keyframes scan { 0%, 100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+@keyframes glow { 50% { fill: #20234a; } }
+@keyframes say { 0% { opacity: 0; } 12%, 75% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes level { 50% { transform: scaleY(0.5); } }
 @keyframes pulse { to { box-shadow: 0 0 0 9px rgba(48, 209, 88, 0); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .robot, .eyes-listening rect, .mic.on, .state-running .card-icon { animation: none !important; }
+  .robot, .robot *, .mic.on, .state-running .card-icon { animation: none !important; }
 }
 
 /* Composer */

@@ -18,6 +18,7 @@ const confirmPlace = document.getElementById('confirm-place');
 const confirmContext = document.getElementById('confirm-context');
 const confirmHint = document.getElementById('confirm-hint');
 const robotEl = document.getElementById('robot');
+const robotSay = document.getElementById('robot-say');
 const composerEl = document.getElementById('composer');
 const inputEl = document.getElementById('input');
 const micEl = document.getElementById('mic');
@@ -71,18 +72,32 @@ const ROBOT_SPRITE = [
   '.........oDDDo..oDDDo.........',
   '.........ooooo..ooooo.........'
 ];
+// Eye shapes in sprite pixels; the gaze shifts them by up to 2 pixels sideways and 1 up or down, inside the visor.
 const ROBOT_EYES = {
-  idle: { color: 'E', rects: [[8, 11, 1, 1], [12, 11, 1, 1], [9, 12, 3, 1], [17, 11, 1, 1], [21, 11, 1, 1], [18, 12, 3, 1]] },
-  working: { color: 'E', rects: [[9, 10, 2, 3], [18, 10, 2, 3]] },
+  open: { color: 'E', rects: [[9, 10, 2, 3], [19, 10, 2, 3]] },
+  blink: { color: 'E', rects: [[9, 12, 2, 1], [19, 12, 2, 1]] },
+  sleepy: { color: 'E', rects: [[8, 11, 1, 1], [12, 11, 1, 1], [9, 12, 3, 1], [17, 11, 1, 1], [21, 11, 1, 1], [18, 12, 3, 1]] },
+  happy: { color: 'E', rects: [[8, 12, 1, 1], [12, 12, 1, 1], [9, 11, 3, 1], [17, 12, 1, 1], [21, 12, 1, 1], [18, 11, 3, 1]] },
+  sad: { color: 'E', rects: [[8, 13, 1, 1], [9, 12, 2, 1], [19, 12, 2, 1], [21, 13, 1, 1]] },
   alert: { color: 'A', rects: [[9, 9, 3, 4], [18, 9, 3, 4]] },
   listening: { color: 'G', rects: [[8, 11, 1, 2], [10, 10, 1, 4], [12, 11, 1, 2], [17, 11, 1, 2], [19, 10, 1, 4], [21, 11, 1, 2]] }
 };
+const ROBOT_SPARKLE = [[1, 2, 3, 1], [2, 1, 1, 3], [26, 3, 3, 1], [27, 2, 1, 3]];
+const ROBOT_LINES = ['Hi!', 'Need something?', 'Ready when you are.', 'Beep boop.', 'What’s next?'];
+const SLEEP_MS = 30000;
 const PLACEHOLDERS = { off: 'Ask Harvey…', starting: 'Starting microphone…', listening: 'Listening…' };
 
 let latest = null;
 let busy = false;
 let listening = false;
 const expanded = new Set();
+let robotState = 'idle';
+let robotMood = '';
+let moodTimer;
+let asleep = false;
+let sleepTimer;
+let blinking = false;
+let gaze = [0, 0];
 
 function svg(tag, attrs) {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -90,20 +105,112 @@ function svg(tag, attrs) {
   return el;
 }
 
+function drawRects(parent, rects) {
+  for (const [x, y, width, height] of rects) parent.appendChild(svg('rect', { x, y, width, height }));
+}
+
+const gazeEl = svg('g', {});
+const eyesEl = gazeEl.appendChild(svg('g', {}));
+
 function drawRobot() {
   ROBOT_SPRITE.forEach((row, y) => {
     for (let x = 0; x < row.length;) {
       let end = x + 1;
       while (row[end] === row[x]) end++;
-      if (row[x] !== '.') robotEl.appendChild(svg('rect', { x, y, width: end - x, height: 1, fill: ROBOT_COLORS[row[x]] }));
+      if (row[x] !== '.') {
+        const rect = robotEl.appendChild(svg('rect', { x, y, width: end - x, height: 1, fill: ROBOT_COLORS[row[x]] }));
+        if (row[x] === 'V') rect.classList.add('visor');
+      }
       x = end;
     }
   });
-  for (const [state, eyes] of Object.entries(ROBOT_EYES)) {
-    const group = svg('g', { class: 'eyes eyes-' + state, fill: ROBOT_COLORS[eyes.color] });
-    for (const [x, y, width, height] of eyes.rects) group.appendChild(svg('rect', { x, y, width, height }));
-    robotEl.appendChild(group);
+  drawRects(robotEl.appendChild(svg('g', { class: 'sparkle', fill: ROBOT_COLORS.A })), ROBOT_SPARKLE);
+  robotEl.appendChild(gazeEl);
+}
+
+function renderEyes() {
+  const name = robotState === 'working' ? 'open'
+    : robotState !== 'idle' ? robotState
+    : robotMood || (asleep ? 'sleepy' : blinking ? 'blink' : 'open');
+  const className = 'eyes eyes-' + name;
+  if (eyesEl.getAttribute('class') !== className) {
+    eyesEl.setAttribute('class', className);
+    eyesEl.setAttribute('fill', ROBOT_COLORS[ROBOT_EYES[name].color]);
+    eyesEl.replaceChildren();
+    drawRects(eyesEl, ROBOT_EYES[name].rects);
   }
+  const [dx, dy] = (robotState === 'idle' || robotState === 'alert') && !asleep ? gaze : [0, 0];
+  gazeEl.setAttribute('transform', `translate(${dx} ${dy})`);
+}
+
+function look(dx, dy) {
+  if (dx === gaze[0] && dy === gaze[1]) return;
+  gaze = [dx, dy];
+  renderEyes();
+}
+
+function wake() {
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(() => {
+    asleep = true;
+    renderEyes();
+  }, SLEEP_MS);
+  if (asleep) {
+    asleep = false;
+    renderEyes();
+  }
+}
+
+function scheduleBlink() {
+  setTimeout(() => {
+    blinking = true;
+    renderEyes();
+    setTimeout(() => {
+      blinking = false;
+      renderEyes();
+      scheduleBlink();
+    }, 140);
+  }, 2500 + Math.random() * 4000);
+}
+
+function react(mood, ms) {
+  clearTimeout(moodTimer);
+  robotMood = mood;
+  renderEyes();
+  moodTimer = setTimeout(() => {
+    robotMood = '';
+    renderEyes();
+  }, ms);
+}
+
+/** One-shot motion from style.css; re-setting the attribute restarts it. */
+function play(motion) {
+  robotEl.removeAttribute('data-play');
+  void robotEl.getBoundingClientRect();
+  robotEl.dataset.play = motion;
+}
+
+function say(text) {
+  robotSay.hidden = true;
+  void robotSay.offsetWidth;
+  robotSay.textContent = text;
+  robotSay.hidden = false;
+}
+
+/** `ended` is 'done' or 'failed' when a task has just finished. */
+function setRobotState(next, ended) {
+  if (next !== robotState) {
+    if (next === 'alert') play('shake');
+    robotState = next;
+    robotEl.dataset.state = next;
+    wake();
+  }
+  if (ended === 'failed') react('sad', 1800);
+  if (ended === 'done') {
+    react('happy', 1200);
+    play('cheer');
+  }
+  renderEyes();
 }
 
 function setText(el, text) {
@@ -227,6 +334,7 @@ function setMenu(open) {
 
 function applyState(state) {
   const wasListening = listening;
+  const wasBusy = busy;
   // Measured before anything changes: the confirmation card and its hint shrink the stack too.
   const atBottom = stackEl.scrollHeight - stackEl.scrollTop - stackEl.clientHeight < 24;
   latest = state;
@@ -240,7 +348,10 @@ function applyState(state) {
   setText(confirmHint, state.confirmByVoice
     ? 'Listening… say yes or no.'
     : 'Listening… say cancel, or click ' + (state.pendingConfirm && state.pendingConfirm.command ? 'Allow' : 'Confirm') + '.');
-  robotEl.dataset.state = hearing ? 'listening' : state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle';
+  // Stop and failures end the turn with an error item, which is what marks a card as failed.
+  const last = (state.thread || []).at(-1);
+  const ended = wasBusy && !busy && last ? (last.kind === 'error' ? 'failed' : 'done') : '';
+  setRobotState(hearing ? 'listening' : state.pendingConfirm ? 'alert' : busy ? 'working' : 'idle', ended);
   renderModels(state.models || [], state.modelId || '');
   speakEl.checked = !!state.speak;
   speakEl.disabled = !state.speakSupported;
@@ -322,6 +433,30 @@ window.addEventListener('harvey-focus-input', () => {
   inputEl.focus();
 });
 
+document.addEventListener('mousemove', event => {
+  wake();
+  const box = robotEl.getBoundingClientRect();
+  const step = (distance, max) => Math.max(-max, Math.min(max, Math.round(distance / 50)));
+  look(step(event.clientX - box.left - box.width / 2, 2), step(event.clientY - box.top - box.height * 0.45, 1));
+});
+window.addEventListener('mouseout', event => {
+  if (!event.relatedTarget) look(0, 0);
+});
+document.addEventListener('keydown', wake);
+inputEl.addEventListener('input', () => look(2, 1));
+// Decorative: clicking it keeps focus in the input.
+robotEl.addEventListener('mousedown', event => event.preventDefault());
+robotEl.addEventListener('mouseenter', () => play('hop'));
+robotEl.addEventListener('click', () => {
+  play('bounce');
+  react('happy', 900);
+  say(ROBOT_LINES[Math.floor(Math.random() * ROBOT_LINES.length)]);
+});
+robotSay.addEventListener('animationend', () => { robotSay.hidden = true; });
+
 drawRobot();
+renderEyes();
+wake();
+scheduleBlink();
 harvey.onState(applyState);
 harvey.ready();

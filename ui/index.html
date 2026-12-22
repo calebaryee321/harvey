@@ -33,9 +33,11 @@
     <button type="button" id="confirm-all" class="confirm-all" hidden>Allow all commands in this chat</button>
   </section>
 
-  <svg id="robot" class="robot" data-state="idle" viewBox="0 0 30 27" shape-rendering="crispEdges" aria-hidden="true"></svg>
-
   <form id="composer" class="composer glass">
+    <div class="robot-dock" aria-hidden="true">
+      <svg id="robot" class="robot" data-state="idle" viewBox="0 0 30 27" shape-rendering="crispEdges"></svg>
+    </div>
+    <p id="robot-say" class="robot-say" aria-hidden="true" hidden></p>
     <button type="button" id="menu-button" class="round plus" aria-label="Menu" aria-haspopup="true" aria-expanded="false" aria-controls="menu">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11"/></svg>
     </button>

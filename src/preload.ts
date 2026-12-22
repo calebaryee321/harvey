@@ -13,6 +13,7 @@ export interface HarveyApi {
   /** 'all': allow this command and later ones in this chat. */
   confirm(answer: boolean | 'all'): void;
   hide(): void;
+  quit(): void;
   onState(handler: (state: unknown) => void): () => void;
 }
 
@@ -28,6 +29,7 @@ const api: HarveyApi = {
   listen: () => ipcRenderer.send('harvey:listen'),
   confirm: answer => ipcRenderer.send('harvey:confirm', answer),
   hide: () => ipcRenderer.send('harvey:hide'),
+  quit: () => ipcRenderer.send('harvey:quit'),
   onState: handler => {
     const listener = (_event: Electron.IpcRendererEvent, state: unknown) => handler(state);
     ipcRenderer.on('harvey:state', listener);

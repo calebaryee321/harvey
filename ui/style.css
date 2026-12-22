@@ -507,3 +507,35 @@ button { cursor: default; }
 }
 
 .menu input[type="checkbox"] { accent-color: var(--green); }
+
+/* Quit */
+
+.quit {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  opacity: 0.55;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.quit:hover, .quit:focus-visible {
+  opacity: 1;
+  color: var(--text);
+}
+
+.quit svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}

@@ -44,6 +44,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 | **Stop** | The send button turns into Stop while Harvey works (also in the **+** menu). |
 | **Option+Escape** | Stops everything, from any app: the running request, a waiting confirmation (as Cancel), speech and listening. |
 | **+** → **Speak** | Typed requests get spoken replies too. |
+| **×** (top right) or **Cmd+Q** | Quits Harvey completely: stops whatever is running, including a terminal command, and closes its Chrome window. Start it again from Terminal with `npm start`. |
 
 ## What Harvey can do
 

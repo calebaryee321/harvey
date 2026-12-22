@@ -311,6 +311,7 @@ modelEl.addEventListener('change', () => harvey.setModel(modelEl.value));
 speakEl.addEventListener('change', () => harvey.setSpeak(speakEl.checked));
 conversationEl.addEventListener('change', () => harvey.setConversation(conversationEl.checked));
 micEl.addEventListener('click', () => harvey.listen());
+document.getElementById('quit').addEventListener('click', () => harvey.quit());
 // The image takes its height only once decoded, after applyState kept the stack at the bottom.
 confirmImage.addEventListener('load', () => { stackEl.scrollTop = stackEl.scrollHeight; });
 confirmYes.addEventListener('click', () => harvey.confirm(true));

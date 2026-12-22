@@ -2,10 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChildProcess, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { LocalListener } from '../src/listen';
 import { LocalSpeech } from '../src/speech';
-import { stopAll } from '../src/stop';
+import { quitAll, stopAll } from '../src/stop';
 
 /** Stands in for `say` and the listen helper. Like a real process, it reports close after a kill. */
 class FakeProcess extends EventEmitter {
@@ -73,4 +76,50 @@ test('a failing run cancel reaches the caller, and the outline still goes', asyn
   await assert.rejects(() => stopAll({ ...harvey.parts, session }), /network down/);
   assert.equal(harvey.parts.browser.outlined, false);
   assert.equal(await harvey.confirmation, false);
+});
+
+/** Harvey mid-turn plus what only quitting ends: a terminal command, the helper, the Siri socket, Chrome and the agent. */
+async function quittingHarvey(sessionStop: () => Promise<void> = async () => undefined) {
+  const harvey = await busyHarvey();
+  const dir = mkdtempSync(join(tmpdir(), 'harvey-quit-'));
+  const socketPath = join(dir, 'harvey.sock');
+  writeFileSync(socketPath, '');
+  const ended = new Set<string>();
+  const session = { stop: sessionStop, dispose: async () => { ended.add('agent'); } };
+  const parts = {
+    ...harvey.parts,
+    session,
+    brain: { cancel: () => undefined, stop: () => { ended.add('helper'); } },
+    browser: { clearTarget: async () => undefined, close: async () => { ended.add('chrome'); } },
+    terminal: { stop: () => { ended.add('command'); } },
+    socket: { close: () => { ended.add('socket server'); } },
+    socketPath
+  };
+  return { harvey, parts, ended, socketPath, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('quit stops the turn, then ends the command, the helper, the socket, Chrome and the agent', async t => {
+  const quit = await quittingHarvey();
+  t.after(quit.cleanup);
+  await quitAll(quit.parts);
+
+  assert.equal(await quit.harvey.confirmation, false);
+  assert.equal(quit.harvey.voice.killed, true);
+  assert.equal(quit.harvey.mic.killed, true);
+  assert.deepEqual([...quit.ended].sort(), ['agent', 'chrome', 'command', 'helper', 'socket server']);
+  assert.equal(existsSync(quit.socketPath), false);
+  await quitAll({ ...quit.parts, session: undefined });
+});
+
+test('a failing step on quit does not skip the rest, and every failure is reported', async t => {
+  const quit = await quittingHarvey(async () => { throw new Error('network down'); });
+  t.after(quit.cleanup);
+  const parts = { ...quit.parts, browser: { ...quit.parts.browser, close: async () => { throw new Error('Chrome hung'); } } };
+  await assert.rejects(() => quitAll(parts), (error: AggregateError) => {
+    assert.deepEqual(error.errors.map((cause: Error) => cause.message), ['network down', 'Chrome hung']);
+    return true;
+  });
+  assert.equal(existsSync(quit.socketPath), false);
+  assert.ok(quit.ended.has('agent'), 'the agent is still disposed');
+  assert.equal(await quit.harvey.confirmation, false);
 });

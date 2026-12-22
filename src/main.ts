@@ -20,7 +20,7 @@ import { HarveyBrowser, oneAtATime, type ConfirmRequest } from './browser';
 import { LocalListener, isStopCommand, parseConfirmReply } from './listen';
 import { parseQuickCommand, runQuickCommand } from './quick';
 import { LocalSpeech, spokenReply } from './speech';
-import { stopAll } from './stop';
+import { quitAll, stopAll } from './stop';
 import { HarveyTerminal } from './terminal';
 
 interface ThreadItem {
@@ -521,6 +521,7 @@ function wireIpc(): void {
     confirmResolver(answer === true || answer === 'all');
   });
   ipcMain.on('harvey:hide', () => app.hide());
+  ipcMain.on('harvey:quit', () => app.quit());
 }
 
 app.whenReady().then(() => {
@@ -547,21 +548,25 @@ app.whenReady().then(() => {
   });
 });
 
-app.on('will-quit', () => {
+let quitting = false;
+
+/** The window is already gone here; Harvey exits once Chrome and the agent have closed. */
+app.on('will-quit', event => {
+  event.preventDefault();
+  if (quitting) return;
+  quitting = true;
+  // A stopped turn must not speak its late reply while Harvey shuts down.
+  turn++;
   globalShortcut.unregisterAll();
-  speech.stop();
-  listener.stop();
-  brain.stop();
-  if (socketServer) {
-    socketServer.close();
-    socketServer = undefined;
-  }
-  if (existsSync(SOCKET_PATH)) {
-    try { unlinkSync(SOCKET_PATH); } catch { /* best effort */ }
-  }
-  terminal.stop();
-  void session?.dispose();
-  void browser.close();
+  quitAll({
+    speech, listener, brain, session, browser, terminal,
+    socket: socketServer,
+    socketPath: SOCKET_PATH,
+    cancelConfirm: () => confirmResolver?.(false)
+  }).then(() => app.exit(0), (error: unknown) => {
+    console.error(error);
+    app.exit(1);
+  });
 });
 
 app.on('window-all-closed', () => {

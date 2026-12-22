@@ -28,6 +28,8 @@ const menuEl = document.getElementById('menu');
 const modelEl = document.getElementById('model');
 const speakEl = document.getElementById('speak');
 const conversationEl = document.getElementById('conversation');
+const openAtLoginEl = document.getElementById('open-at-login');
+const openAtLoginHint = document.getElementById('open-at-login-hint');
 const signInEl = document.getElementById('sign-in');
 const stopEl = document.getElementById('stop');
 
@@ -357,6 +359,9 @@ function applyState(state) {
   speakEl.disabled = !state.speakSupported;
   conversationEl.checked = !!state.conversation;
   conversationEl.disabled = !state.voiceSupported;
+  openAtLoginEl.checked = !!state.openAtLogin;
+  openAtLoginEl.disabled = !state.loginItemAvailable;
+  openAtLoginHint.hidden = !!state.loginItemAvailable;
   signInEl.disabled = state.auth === 'logged-in';
   signInEl.textContent = state.auth === 'logged-in' ? 'Signed in' : 'Sign in to Grok Build';
   stopEl.disabled = !busy;
@@ -421,6 +426,7 @@ stopEl.addEventListener('click', () => { setMenu(false); harvey.stop(); });
 modelEl.addEventListener('change', () => harvey.setModel(modelEl.value));
 speakEl.addEventListener('change', () => harvey.setSpeak(speakEl.checked));
 conversationEl.addEventListener('change', () => harvey.setConversation(conversationEl.checked));
+openAtLoginEl.addEventListener('change', () => harvey.setOpenAtLogin(openAtLoginEl.checked));
 micEl.addEventListener('click', () => harvey.listen());
 document.getElementById('quit').addEventListener('click', () => harvey.quit());
 // The image takes its height only once decoded, after applyState kept the stack at the bottom.

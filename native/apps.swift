@@ -331,7 +331,7 @@ guard
 else { fail("Usage: harvey-apps '{\"command\":\"snapshot\",\"app\":\"Music\"}'") }
 let app = bundle(request)
 guard trusted() else {
-  fail("Harvey can't control apps yet: turn on Electron in System Settings › Privacy & Security › Accessibility, then try again.")
+  fail("Harvey can't control apps yet: turn on Harvey (Electron when started with npm start) in System Settings › Privacy & Security › Accessibility, then try again.")
 }
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 3)
 switch request["command"] as? String {

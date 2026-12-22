@@ -2,7 +2,7 @@
 
 Personal macOS voice desktop agent. Call it with **Option+H**, **Option+J** (talk), or **“Hey Siri, Harvey”** and ask in plain English. Quick requests run on Apple's on-device model; bigger jobs go to your Grok Build models, which drive Harvey's own Chrome window and, inside JW Library, Music and Finder, the app itself. It opens apps, sets the volume, talks back, and always asks before buying, sending, deleting, or submitting anything, or running a terminal command.
 
-Personal Mac project: not packaged or signed, and not meant for work machines.
+Personal Mac project: runs as `Harvey.app` with a local ad-hoc signature (no Apple Developer account or notarization), and not meant for work machines.
 
 ## Quick guide
 
@@ -14,17 +14,18 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
    xcode-select --install
    export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
    ```
-2. Install and start Harvey:
+2. Install Harvey and build the app, then open **Harvey** from Applications or Spotlight (see [Desktop app](#desktop-app)):
    ```sh
    cd /Users/calebaryee/HARVEY
    npm install --ignore-scripts
-   npm start
+   npm run app
    ```
+   For development, `npm start` runs Harvey from Terminal instead; macOS then asks permissions for **Electron** rather than **Harvey**.
 3. Click **+** → **Sign in to Grok Build** and approve in the browser.
 4. Click **+** → **Model** and pick a fast variant such as **Grok 4.7 Low Fast**. Harvey remembers it.
-5. Try `set volume to 30` (instant), then `a bit louder` (on-device), then press **Option+J** and say “open amazon.com and search for wireless headphones” (Grok Build). Allow microphone access for **Electron** when macOS asks.
+5. Try `set volume to 30` (instant), then `a bit louder` (on-device), then press **Option+J** and say “open amazon.com and search for wireless headphones” (Grok Build). Allow microphone access for **Harvey** when macOS asks.
 6. Optional: set up “Hey Siri, Harvey” with [docs/siri-shortcut.md](docs/siri-shortcut.md).
-7. Optional: to let Harvey act inside JW Library, Music and Finder, turn on **Electron** in System Settings › Privacy & Security › Accessibility (see [Mac apps](#mac-apps)).
+7. Optional: to let Harvey act inside JW Library, Music and Finder, turn on **Harvey** in System Settings › Privacy & Security › Accessibility (see [Mac apps](#mac-apps)).
 
 ### Daily use
 
@@ -44,7 +45,29 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 | **Stop** | The send button turns into Stop while Harvey works (also in the **+** menu). |
 | **Option+Escape** | Stops everything, from any app: the running request, a waiting confirmation (as Cancel), speech and listening. |
 | **+** → **Speak** | Typed requests get spoken replies too. |
-| **×** (top right) or **Cmd+Q** | Quits Harvey completely: stops whatever is running, including a terminal command, and closes its Chrome window. Start it again from Terminal with `npm start`. |
+| **+** → **Open at login** | Harvey opens when you log in to your Mac. Off by default; only in Harvey.app (see [Desktop app](#desktop-app)). |
+| **×** (top right) or **Cmd+Q** | Quits Harvey completely: stops whatever is running, including a terminal command, and closes its Chrome window. Open it again from Applications, Spotlight or the Dock (or `npm start` in development). |
+
+## Desktop app
+
+`npm run app` builds Harvey.app for Apple Silicon, signs it ad hoc on this Mac, checks the signature, and installs it as `/Applications/Harvey.app`, replacing an older copy (a running Harvey.app is quit first). Open Harvey from Applications, Spotlight or the Dock like any app. Build output goes to `dist/` (not in git).
+
+```sh
+export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
+npm run app
+```
+
+First launch:
+
+1. Harvey.app keeps its data in the same `~/Library/Application Support/Harvey` folder as `npm start` (model choice, Chrome profile, Siri socket) and uses the same Grok Build sign-in, so it's usually signed in already. If not: **+** → **Sign in to Grok Build**.
+2. The first time Grok Build uses JW Library, Music or Finder, macOS asks about Accessibility: open System Settings › Privacy & Security › Accessibility, turn on **Harvey**, then ask again. The helpers Harvey starts are covered by Harvey's permission, so Terminal isn't needed.
+3. Allow **Harvey** to use the microphone on the first mic tap, and answer **Automation** prompts (“Harvey wants to control …”) when a command you allowed uses AppleScript.
+
+- **Open at login:** **+** → **Open at login**, off by default, adds Harvey to System Settings › General › Login Items (turn it off there or in the menu). If macOS wants you to approve it there first, Harvey says so. Under `npm start` the switch is greyed out with “Available in Harvey.app”, so the development copy of Electron never becomes a login item.
+- **After a rebuild, macOS may ask for permissions again:** an ad-hoc signature identifies the app only by a hash of its exact contents, so after `npm run app` with changed code macOS treats Harvey as a new app. Accessibility (and the microphone) stop working or ask again, even though System Settings may still show Harvey switched on. Fix: in System Settings › Privacy & Security › Accessibility, select **Harvey**, click **−**, then let Harvey ask again (or run `tccutil reset Accessibility com.calebaryee.harvey`, no password needed). Rebuilding unchanged code keeps the same hash and the permissions.
+- **Terminal commands:** apps opened from Finder get macOS's minimal PATH (`/usr/bin:/bin:/usr/sbin:/sbin`), so `run_command` in Harvey.app finds system tools but not Homebrew ones such as `brew` unless the command uses the full path (`/opt/homebrew/bin/brew`).
+- **Development:** `npm start` still works as before. Don't run it alongside Harvey.app: both use the Siri socket and the shortcuts.
+- **Inside the app:** `Contents/Resources/app` holds the compiled code, `ui/`, the three Swift helpers (`out/harvey-*`, each signed ad hoc) and the production `node_modules`, as plain files (no asar) so the helpers, the Grok Build SDK's native binaries and Playwright can run. The bundle id is `com.calebaryee.harvey`; `assets/` holds the icon (`icon.png`, drawn from the robot sprite, and `Harvey.icns`) and the Info.plist additions (microphone, speech recognition and Automation prompts).
 
 ## What Harvey can do
 
@@ -90,7 +113,7 @@ Personal Mac project: not packaged or signed, and not meant for work machines.
 
 Voice setup:
 
-- **Microphone:** the first time you tap the mic, macOS asks whether **“Electron”** may use the microphone → **Allow**. If you denied it, turn on **Electron** in System Settings › Privacy & Security › Microphone. Reinstalling or upgrading `node_modules/electron` can make macOS ask again. No Speech Recognition permission is needed.
+- **Microphone:** the first time you tap the mic, macOS asks whether **“Harvey”** (**“Electron”** under `npm start`) may use the microphone → **Allow**. If you denied it, turn it on in System Settings › Privacy & Security › Microphone. Rebuilding Harvey.app with changed code, or reinstalling `node_modules/electron`, can make macOS ask again. No Speech Recognition permission is needed.
 - **Natural voice (optional):** System Settings › Accessibility › Spoken Content › System Voice › **Manage Voices…** → English (US), for example **Ava (Premium)** or **Zoe (Premium)**, then select it as the System Voice. Harvey speaks with the system voice.
 - **Bluetooth headphones (optional):** with Beats or similar, set System Settings › Sound › Input to the Mac's built-in microphone. Otherwise the headphones drop to call-quality audio while Harvey listens, and listening starts about a second later.
 - **Problems:** if listening can't start, Harvey shows a **Voice** card with the fix, for example rebuilding the helper (`npm run build`, then restart Harvey) or turning microphone access back on.
@@ -114,7 +137,7 @@ Grok Build can work inside three apps: **JW Library**, **Music** and **Finder**.
 
 - **Tools:** `app_snapshot` brings the app to the front (opening it if needed) and lists its buttons, tabs, rows and fields with refs such as `a3`, plus visible text. `app_press` presses a control, `app_type` types into a field, and `app_key` sends **space** (pause or resume the video or song that is playing) or **escape** (close a player).
 - **Safety:** before each press, Harvey checks that the control still has the same place, role and label as in the last snapshot; if the window changed, the model must look again. Final actions such as **Delete**, **Move to Trash**, **Empty Trash**, **Buy**, **Subscribe**, **Accept Free Trial** or **Donate** go through the same **Confirm** card and voice rules as web pages. Harvey refuses password fields, apps outside the list, and space while a button or field has focus.
-- **Setup (once):** the first time Grok Build uses an app, macOS asks whether **Electron** may control this computer. Open System Settings › Privacy & Security › Accessibility, turn on **Electron**, then ask again. The permission belongs to `node_modules/electron`, so rebuilding Harvey keeps it; reinstalling Electron can make macOS ask again.
+- **Setup (once):** the first time Grok Build uses an app, macOS asks whether **Harvey** may control this computer. Open System Settings › Privacy & Security › Accessibility, turn on **Harvey**, then ask again. After a rebuild with changed code macOS may ask again (see [Desktop app](#desktop-app)). Under `npm start` the permission belongs to **Electron** (`node_modules/electron`) instead.
 - **Privacy:** while Grok Build works in an app, that app's on-screen text (video titles, song names, Finder locations) goes to Grok Build, like web pages do.
 - **Limits:**
   - JW Library starts a video as soon as you press it, in a player with no readable controls, so Harvey pauses it with space and closes it with escape. Streaming takes a few seconds to start.
@@ -163,7 +186,7 @@ Requirements: macOS 26 or later (on-device speech recognition), Google Chrome, X
 
   Keep `--use-mock-keychain`: Harvey's Chrome (Playwright's default) encrypts cookies with Chrome's fixed test key instead of your Keychain, so a session saved without the flag is invisible to Harvey. It also means anything that can read your user files can reuse that session; keep FileVault on.
 - **“Could not register Option+H” (or Option+J, Option+Escape):** another app owns the shortcut. Use the window, the mic button, the Stop button, or Siri, or free the shortcut.
-- **Siri says Harvey is not running:** start it with `npm start`. The Shortcut doesn't launch Harvey.
+- **Siri says Harvey is not running:** open Harvey (or turn on **+** → **Open at login**). The Shortcut doesn't launch Harvey.
 - **“Could not read … settings.json”:** delete the file and pick a model again.
 - **First start is slow or Electron is missing:** `npm install --ignore-scripts` skips Electron's download, so the first `npm start` fetches it. If that fails, follow the fix Electron prints.
 
@@ -174,6 +197,7 @@ export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
 npm run build   # TypeScript → out/, Swift helpers → out/harvey-listen, out/harvey-brain, out/harvey-apps
 npm test        # clean build + offline tests
 npm start       # build + launch
+npm run app     # build Harvey.app into dist/, sign it ad hoc and install it in /Applications
 ```
 
 Tests are offline only: gate rules, quick-command parsing, headless Chrome against local HTML fixtures, a fake Grok Build SDK, and fake speech, brain and app helpers. No real websites, accounts, microphone, apps, or model.
@@ -218,6 +242,8 @@ native/listen.swift  Swift SpeechAnalyzer helper; npm run build compiles it to o
 native/brain.swift   Swift Foundation Models helper; npm run build compiles it to out/harvey-brain
 native/apps.swift    Swift Accessibility helper; npm run build compiles it to out/harvey-apps
 ui/                  index.html, app.js, style.css (cards, robot, mic, input bar)
+scripts/app.sh       npm run app: package, sign and install Harvey.app
+assets/              App icon (icon.png, Harvey.icns) and Info.plist additions
 tests/               node --test suites and local HTML fixtures
 docs/                siri-shortcut.md
 ```
@@ -257,6 +283,8 @@ The test pages in `tests/fixtures/` were written for this repo.
 | [Grok Build TypeScript SDK](https://cursor.com/docs/sdk/typescript) (`@cursor/sdk`) | 1.6.1 | Sign-in, model list, agent runs, custom tools |
 | [Electron](https://www.electronjs.org/) | 45.8.2 | Window, [global shortcuts](https://www.electronjs.org/docs/latest/api/global-shortcut) |
 | [Playwright](https://playwright.dev/) (`playwright-core`) | 1.66.1 | Driving Chrome through a [persistent context](https://playwright.dev/docs/api/class-browsertype) |
+| [Zod](https://zod.dev/) | 4.6.7 | Peer dependency of the Grok Build SDK, listed directly so Harvey.app includes it |
+| [Electron Packager](https://github.com/electron/packager) (`@electron/packager`) | 20.3.1 | Building Harvey.app (`npm run app`) |
 | [TypeScript](https://www.typescriptlang.org/) | 5.8.3 | Source language |
 | [Node.js](https://nodejs.org/) with [`node:test`](https://nodejs.org/api/test.html) | 22.13+ (`@types/node` 22.15.3) | Build and tests ([Homebrew `node@22`](https://formulae.brew.sh/formula/node@22)) |
 | [Swift](https://www.swift.org/) (`xcrun swiftc`, Xcode Command Line Tools) | Installed toolchain | Compiling the speech, brain and app helpers |

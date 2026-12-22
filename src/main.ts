@@ -45,6 +45,9 @@ interface UiState {
   readonly thread: readonly ThreadItem[];
   readonly pendingConfirm: ConfirmRequest | null;
   readonly confirmByVoice: boolean;
+  readonly openAtLogin: boolean;
+  /** Only Harvey.app can be a login item, never the Electron binary `npm start` runs. */
+  readonly loginItemAvailable: boolean;
 }
 
 const SUPPORT = join(homedir(), 'Library', 'Application Support', 'Harvey');
@@ -71,6 +74,7 @@ let conversation = false;
 let voice: VoiceState = 'off';
 let heard = '';
 let voiceTurn = false;
+let openAtLogin = false;
 const speech = new LocalSpeech();
 const listener = new LocalListener();
 const askConfirm = oneAtATime(showConfirm);
@@ -106,7 +110,9 @@ function publish(): void {
     status,
     thread,
     pendingConfirm,
-    confirmByVoice
+    confirmByVoice,
+    openAtLogin,
+    loginItemAvailable: app.isPackaged
   };
   window?.webContents.send('harvey:state', state);
 }
@@ -510,6 +516,15 @@ function wireIpc(): void {
     conversation = enabled === true && listener.supported;
     publish();
   });
+  ipcMain.on('harvey:set-open-at-login', (_event, enabled: unknown) => {
+    if (!app.isPackaged || typeof enabled !== 'boolean') return;
+    app.setLoginItemSettings({ openAtLogin: enabled });
+    const settings = app.getLoginItemSettings();
+    openAtLogin = settings.openAtLogin;
+    if (settings.status === 'requires-approval') status = 'Allow Harvey in System Settings › General › Login Items.';
+    else if (openAtLogin !== enabled) status = 'Could not change Open at login. Use System Settings › General › Login Items.';
+    publish();
+  });
   ipcMain.on('harvey:listen', toggleListening);
   ipcMain.on('harvey:confirm', (_event, answer: unknown) => {
     if (!confirmResolver) return;
@@ -525,6 +540,7 @@ function wireIpc(): void {
 }
 
 app.whenReady().then(() => {
+  if (app.isPackaged) openAtLogin = app.getLoginItemSettings().openAtLogin;
   wireIpc();
   createWindow();
   startSocket();

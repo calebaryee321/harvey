@@ -215,7 +215,7 @@ test('the text written before a tool call is reported as a progress update', asy
 
 test('a JW Library task gets app-only rules, and a failed app tool reports its error without launching Chrome', async () => {
   const profile = join(tmpdir(), 'harvey-agent-app-only-' + Date.now());
-  const denied = 'Harvey can\'t control apps yet: turn on Electron in System Settings › Privacy & Security › Accessibility, then try again.';
+  const denied = 'Harvey can\'t control apps yet: turn on Harvey (Electron when started with npm start) in System Settings › Privacy & Security › Accessibility, then try again.';
   const apps = new HarveyApps(async () => true, async () => JSON.stringify({ error: denied }));
   const { sdk, seen } = fakeSdk(new FakeRun([ready, text('I can’t control JW Library yet.')], { status: 'finished' }));
   const session = new HarveySession(

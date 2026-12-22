@@ -535,6 +535,7 @@ button { cursor: default; }
 
 .menu-item:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
 .menu-item:disabled { color: rgba(255, 255, 255, 0.4); }
+.menu-hint { display: block; color: var(--muted); font-size: 11.5px; }
 
 .menu select {
   max-width: 160px;

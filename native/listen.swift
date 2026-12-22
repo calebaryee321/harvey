@@ -12,7 +12,7 @@ import Speech
 let hardLimit: TimeInterval = 90
 let noSoundTimeout: TimeInterval = 6
 let liveSoundNeeded: TimeInterval = 0.25
-let micOff = "Microphone access is off. Turn on Electron in System Settings › Privacy & Security › Microphone, then try again."
+let micOff = "Microphone access is off. Turn on Harvey (Electron when started with npm start) in System Settings › Privacy & Security › Microphone, then try again."
 
 let output = NSLock()
 

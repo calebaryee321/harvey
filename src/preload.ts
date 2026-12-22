@@ -9,6 +9,7 @@ export interface HarveyApi {
   setModel(id: string): void;
   setSpeak(enabled: boolean): void;
   setConversation(enabled: boolean): void;
+  setOpenAtLogin(enabled: boolean): void;
   listen(): void;
   /** 'all': allow this command and later ones in this chat. */
   confirm(answer: boolean | 'all'): void;
@@ -26,6 +27,7 @@ const api: HarveyApi = {
   setModel: id => ipcRenderer.send('harvey:set-model', id),
   setSpeak: enabled => ipcRenderer.send('harvey:set-speak', enabled),
   setConversation: enabled => ipcRenderer.send('harvey:set-conversation', enabled),
+  setOpenAtLogin: enabled => ipcRenderer.send('harvey:set-open-at-login', enabled),
   listen: () => ipcRenderer.send('harvey:listen'),
   confirm: answer => ipcRenderer.send('harvey:confirm', answer),
   hide: () => ipcRenderer.send('harvey:hide'),

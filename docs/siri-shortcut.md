@@ -22,7 +22,7 @@ Create a macOS Shortcut named **Harvey** so you can say “Hey Siri, Harvey”.
 ```sh
 SOCKET="$HOME/Library/Application Support/Harvey/harvey.sock"
 if [ ! -S "$SOCKET" ]; then
-  echo "Harvey is not running. Start it with npm start in the HARVEY folder." >&2
+  echo "Harvey is not running. Open Harvey first." >&2
   exit 1
 fi
 nc -U "$SOCKET"
@@ -33,7 +33,7 @@ nc -U "$SOCKET"
 
 ## Try it
 
-1. In a terminal: `cd /Users/calebaryee/HARVEY && npm start`
+1. Open **Harvey** from Applications or Spotlight (or, for development, `cd /Users/calebaryee/HARVEY && npm start`).
 2. Sign in to Grok Build in the Harvey window.
 3. Say **“Hey Siri, Harvey”**, dictate a request, and wait for Siri to finish.
 4. Harvey’s window should come forward and run the request, then speak the reply (Siri requests always get a spoken reply).

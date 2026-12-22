@@ -160,7 +160,7 @@ test('stale and unknown refs ask for a new snapshot', async () => {
 });
 
 test('helper errors reach the model with the fix', async () => {
-  const permission = 'Harvey can\'t control apps yet: turn on Electron in System Settings › Privacy & Security › Accessibility, then try again.';
+  const permission = 'Harvey can\'t control apps yet: turn on Harvey (Electron when started with npm start) in System Settings › Privacy & Security › Accessibility, then try again.';
   const { apps } = setup(true, () => ({ error: permission }));
   await apps.snapshot('JW Library');
   await assert.rejects(() => apps.press(ref('Play')), { message: permission });

@@ -8,6 +8,7 @@
     "build": "tsc -p . && npm run build:native",
     "build:native": "xcrun swiftc -O -swift-version 5 native/listen.swift -o out/harvey-listen && xcrun swiftc -O -swift-version 5 native/brain.swift -o out/harvey-brain && xcrun swiftc -O -swift-version 5 native/apps.swift -o out/harvey-apps",
     "start": "npm run build && electron .",
+    "app": "sh scripts/app.sh",
     "test": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\" && npm run build && node --test --test-timeout=20000 \"out/tests/*.test.js\""
   },
   "engines": {
@@ -15,11 +16,13 @@
   },
   "dependencies": {
     "@cursor/sdk": "1.6.1",
-    "electron": "45.8.2",
-    "playwright-core": "1.66.1"
+    "playwright-core": "1.66.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "@types/node": "22.15.3",
+    "electron": "45.8.2",
     "typescript": "5.8.3"
   }
 }

@@ -181,20 +181,16 @@ export class LocalListener {
   }
 }
 
-const YES = /^(yes|yeah|yep|confirm|confirmed|do it|go ahead)( please)?$/;
-const NO = /^(no|nope|cancel|stop|don't|do not|never mind)\b/;
+const NO = /^(no|nope|cancel|decline|deny|stop|don't|do not|never ?mind)\b/;
 const STOP = /^(stop|stop it|cancel|never ?mind)$/;
 
 function words(text: string): string {
   return text.toLowerCase().replace(/’/g, "'").replace(/[^a-z' ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Exact short answers only, so stray speech never approves anything. */
-export function parseConfirmReply(text: string): 'yes' | 'no' | null {
-  const reply = words(text);
-  if (YES.test(reply)) return 'yes';
-  if (NO.test(reply)) return 'no';
-  return null;
+/** Speech may decline a card, never accept it. */
+export function isVoiceDecline(text: string): boolean {
+  return NO.test(words(text));
 }
 
 /** Only the whole utterance counts, so "stop the music" stays a request. */

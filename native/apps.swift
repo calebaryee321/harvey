@@ -1,6 +1,6 @@
 // Harvey's app-control helper: reads and acts on allowlisted Mac apps through the Accessibility API.
 // One request per process, as a JSON argument; one JSON reply on stdout:
-//   {"command":"snapshot","app":"Music"}
+//   {"command":"snapshot","app":"Music","includeText":false}
 //     → {"app":"Music","window":"Music","elements":[{"path":[0,2],"role":"AXButton","label":"Play","enabled":true}],"text":…}
 //   {"command":"press","app":…,"window":…,"path":[0,2],"role":"AXButton","label":"Play"}        → {"done":true}
 //   {"command":"type", …same target…, "text":"psalms","submit":false}                          → {"done":true}
@@ -96,10 +96,12 @@ func readOnlyText(_ element: AXUIElement, role: String) -> String? {
 func descendantText(_ element: AXUIElement, depth: Int, into parts: inout [String]) {
   guard depth < 4, parts.count < 3 else { return }
   for kid in children(element, role: role(element)) {
-    if let text = readOnlyText(kid, role: role(kid)) {
+    guard attribute(kid, "AXHidden") as? Bool != true else { continue }
+    let kind = role(kid)
+    if let text = readOnlyText(kid, role: kind) {
       parts.append(text)
       if parts.count == 3 { return }
-    } else {
+    } else if !textRoles.contains(kind) {
       descendantText(kid, depth: depth + 1, into: &parts)
     }
   }
@@ -107,8 +109,11 @@ func descendantText(_ element: AXUIElement, depth: Int, into parts: inout [Strin
 
 /// What the model sees and what is re-checked before acting. Never the value, which typing changes.
 func label(_ element: AXUIElement, role: String) -> String {
-  if let text = string(element, kAXTitleAttribute) ?? string(element, kAXDescriptionAttribute) { return clip(text) }
-  if textRoles.contains(role), let placeholder = string(element, kAXPlaceholderValueAttribute) { return clip(placeholder) }
+  if let title = string(element, kAXTitleAttribute) { return clip(title) }
+  if textRoles.contains(role) {
+    return clip(string(element, kAXPlaceholderValueAttribute) ?? string(element, kAXDescriptionAttribute) ?? "")
+  }
+  if let description = string(element, kAXDescriptionAttribute) { return clip(description) }
   var parts: [String] = []
   descendantText(element, depth: 0, into: &parts)
   if !parts.isEmpty { return clip(parts.joined(separator: ", ")) }
@@ -187,8 +192,13 @@ func bringToFront(_ app: (name: String, id: String)) async -> (pid: pid_t, windo
 
 // MARK: Commands
 
-/// Controls and visible text of a window, in tree order.
-func read(_ window: AXUIElement) -> (elements: [[String: Any]], text: String) {
+func defaultButton(_ window: AXUIElement) -> String {
+  guard let button = child(window, kAXDefaultButtonAttribute) else { return "" }
+  return label(button, role: role(button))
+}
+
+/// Controls, and only on request, visible read-only text of a window in tree order.
+func read(_ window: AXUIElement, includeText: Bool) -> (elements: [[String: Any]], text: String) {
   var elements: [[String: Any]] = []
   var text: [String] = []
   var textLength = 0
@@ -196,18 +206,16 @@ func read(_ window: AXUIElement) -> (elements: [[String: Any]], text: String) {
 
   func walk(_ element: AXUIElement, _ path: [Int]) {
     visited += 1
-    guard visited <= maxNodes else { return }
+    guard visited <= maxNodes, attribute(element, "AXHidden") as? Bool != true else { return }
     let kind = role(element)
     if elements.count < maxElements, typeable(element, role: kind) || pressable(element, role: kind) {
-      var item: [String: Any] = ["path": path, "role": kind, "label": label(element, role: kind), "enabled": enabled(element)]
-      if kind != "AXSecureTextField", let value = string(element, kAXValueAttribute) { item["value"] = clip(value) }
-      elements.append(item)
+      elements.append(["path": path, "role": kind, "label": label(element, role: kind), "enabled": enabled(element)])
     }
-    if textLength < textLimit, let value = readOnlyText(element, role: kind) {
+    if includeText, textLength < textLimit, let value = readOnlyText(element, role: kind) {
       text.append(value)
       textLength += value.count + 1
     }
-    guard path.count < maxDepth else { return }
+    guard path.count < maxDepth, !textRoles.contains(kind) else { return }
     for (index, kid) in children(element, role: kind).enumerated() { walk(kid, path + [index]) }
   }
 
@@ -215,20 +223,21 @@ func read(_ window: AXUIElement) -> (elements: [[String: Any]], text: String) {
   return (elements, clip(text.joined(separator: " "), textLimit))
 }
 
-func snapshot(_ app: (name: String, id: String)) async -> Never {
+func snapshot(_ app: (name: String, id: String), includeText: Bool) async -> Never {
   let launching = NSRunningApplication.runningApplications(withBundleIdentifier: app.id).isEmpty
   let (_, window) = await bringToFront(app)
-  var contents = read(window)
+  var contents = read(window, includeText: includeText)
   // After a launch, JW Library shows its window seconds before its content; until then only the window's own
   // buttons (direct children) are there.
   let deadline = Date().addingTimeInterval(windowWait)
   while launching, Date() < deadline, contents.elements.allSatisfy({ ($0["path"] as? [Int])?.count == 1 }) {
     try? await Task.sleep(for: .milliseconds(500))
-    contents = read(window)
+    contents = read(window, includeText: includeText)
   }
   reply([
     "app": app.name,
     "window": string(window, kAXTitleAttribute) ?? "",
+    "defaultButton": defaultButton(window),
     "elements": contents.elements,
     "text": contents.text
   ])
@@ -246,7 +255,8 @@ func resolve(_ request: [String: Any], _ app: (name: String, id: String)) -> (pi
     fail(app.name + " is not open. Call app_snapshot again.")
   }
   guard let front = frontWindow(AXUIElementCreateApplication(running.processIdentifier)),
-        (string(front, kAXTitleAttribute) ?? "") == window
+        (string(front, kAXTitleAttribute) ?? "") == window,
+        defaultButton(front) == request["defaultButton"] as? String
   else { fail(stale) }
   var element = front
   for index in path {
@@ -290,6 +300,8 @@ func type(_ request: [String: Any], _ app: (name: String, id: String)) -> Never 
   let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, text as CFString)
   guard result == .success else { fail("Typing failed (accessibility error \(result.rawValue)).") }
   if request["submit"] as? Bool == true {
+    let current = resolve(request, app)
+    guard current.pid == pid, CFEqual(current.element, element) else { fail(stale) }
     if actions(element).contains(kAXConfirmAction) {
       let confirmed = AXUIElementPerformAction(element, kAXConfirmAction as CFString)
       guard confirmed == .success else { fail("Typed, but pressing Enter failed (accessibility error \(confirmed.rawValue)).") }
@@ -335,7 +347,7 @@ guard trusted() else {
 }
 AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 3)
 switch request["command"] as? String {
-case "snapshot": await snapshot(app)
+case "snapshot": await snapshot(app, includeText: request["includeText"] as? Bool == true)
 case "press": press(request, app)
 case "type": type(request, app)
 case "key": key(request, app)

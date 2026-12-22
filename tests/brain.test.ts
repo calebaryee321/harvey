@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { LocalBrain, normalizeUrl, parseBrainLine, type RunTool } from '../src/brain';
+import { LOCAL_TOOLS, LocalBrain, normalizeUrl, parseBrainLine, type RunTool } from '../src/brain';
 
 type Message = Record<string, unknown>;
 
@@ -148,6 +148,7 @@ test('tool calls run in Harvey and the result goes back to the model', async () 
 });
 
 test('tool errors and tools outside the local set go back as text', async () => {
+  assert.deepEqual(LOCAL_TOOLS, ['open_app', 'set_volume', 'browser_open']);
   const { brain, helper } = setup();
   const ran: string[] = [];
   const answer = brain.ask('open calculatorr', async name => {
@@ -157,8 +158,10 @@ test('tool errors and tools outside the local set go back as text', async () => 
   await helper().take('ask');
   helper().print({ type: 'tool', id: 1, call: '1-1', name: 'open_app', args: { name: 'Calculatorr' } });
   assert.equal((await helper().take('tool_result')).text, 'Error: Unable to find application named Calculatorr');
-  helper().print({ type: 'tool', id: 1, call: '1-2', name: 'browser_click', args: { ref: 'e8' } });
-  assert.match(String((await helper().take('tool_result')).text), /not available here.*hand_off/);
+  for (const name of ['browser_click', 'browser_snapshot', 'app_snapshot', 'run_command', 'constructor']) {
+    helper().print({ type: 'tool', id: 1, call: '1-2', name, args: {} });
+    assert.match(String((await helper().take('tool_result')).text), /not available here.*hand_off/);
+  }
   helper().print({ type: 'reply', id: 1, text: 'I couldn’t find an app called Calculatorr.' });
   assert.deepEqual(await answer, { kind: 'reply', text: 'I couldn’t find an app called Calculatorr.' });
   assert.deepEqual(ran, ['open_app']);
@@ -282,6 +285,25 @@ test('Stop ends the request and late tool calls do nothing', async () => {
   helper().print({ type: 'tool', id: 1, call: '1-1', name: 'open_app', args: { name: 'Safari' } });
   assert.deepEqual(await helper().take('tool_result'), { type: 'tool_result', call: '1-1', text: 'Error: this request was cancelled.' });
   assert.deepEqual(ran, []);
+});
+
+test('a tool already queued in the local helper cannot run after New chat', async () => {
+  const { brain, helper } = setup();
+  const calls: string[] = [];
+  const answer = brain.ask('open Safari', async name => {
+    calls.push(name);
+    brain.reset();
+    return 'Opened Safari';
+  });
+  await helper().take('ask');
+  helper().print(
+    { type: 'tool', id: 1, call: '1-1', name: 'open_app', args: { name: 'Safari' } },
+    { type: 'tool', id: 1, call: '1-2', name: 'set_volume', args: { level: 50 } }
+  );
+  assert.deepEqual(await answer, { kind: 'stopped' });
+  await helper().take('tool_result');
+  assert.match(String((await helper().take('tool_result')).text), /cancelled/);
+  assert.deepEqual(calls, ['open_app']);
 });
 
 test('prewarm, instant commands and New chat reach the helper', async () => {

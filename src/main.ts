@@ -1,6 +1,6 @@
 import { app, BrowserWindow, globalShortcut, ipcMain } from 'electron';
-import { chmodSync, mkdirSync, unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:net';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import type { Server } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -15,9 +15,11 @@ import {
   type ModelChoice
 } from './agent';
 import { HarveyApps } from './apps';
+import { Approvals, spokenQuestion, toolTurn, type Approval } from './approvals';
 import { LocalBrain, type LocalOutcome, type RunTool } from './brain';
-import { HarveyBrowser, oneAtATime, type ConfirmRequest } from './browser';
-import { LocalListener, isStopCommand, parseConfirmReply } from './listen';
+import { HarveyBrowser } from './browser';
+import { startSiri, trustedDocument, trustedSender, UI_URL } from './host';
+import { LocalListener, isStopCommand, isVoiceDecline } from './listen';
 import { parseQuickCommand, runQuickCommand } from './quick';
 import { LocalSpeech, spokenReply } from './speech';
 import { quitAll, stopAll } from './stop';
@@ -51,8 +53,7 @@ interface UiState {
   readonly heard: string;
   readonly status: string;
   readonly thread: readonly ThreadItem[];
-  readonly pendingConfirm: ConfirmRequest | null;
-  readonly confirmByVoice: boolean;
+  readonly pendingConfirm: Approval | null;
   readonly openAtLogin: boolean;
   /** Only Harvey.app can be a login item, never the Electron binary `npm start` runs. */
   readonly loginItemAvailable: boolean;
@@ -74,9 +75,8 @@ let auth = 'unknown';
 let thread: ThreadItem[] = [];
 /** Stop starts a new turn number, so the stopped turn's late result is neither shown nor spoken. */
 let turn = 0;
-let pendingConfirm: ConfirmRequest | null = null;
-let confirmByVoice = false;
-let confirmResolver: ((accepted: boolean) => void) | undefined;
+let pendingConfirm: Approval | null = null;
+let resetting = false;
 let socketServer: Server | undefined;
 let conversation = false;
 let voice: VoiceState = 'off';
@@ -85,11 +85,13 @@ let voiceTurn = false;
 let openAtLogin = false;
 const speech = new LocalSpeech();
 const listener = new LocalListener();
-const askConfirm = oneAtATime(showConfirm);
+const approvals = new Approvals(showConfirm, hideConfirm);
 // One Chrome window for both brains.
-const browser = new HarveyBrowser({ confirm: askConfirm });
-const apps = new HarveyApps(askConfirm);
-const terminal = new HarveyTerminal(askConfirm, text => push('output', text));
+const browser = new HarveyBrowser({ confirm: approvals.ask });
+const apps = new HarveyApps(approvals.ask);
+const terminal = new HarveyTerminal(approvals.ask, text => {
+  if (toolTurn.getStore()?.aborted === false) push('output', text);
+});
 const localTools = createHarveyTools(browser, apps, terminal);
 const brain = new LocalBrain(brainNotice);
 
@@ -118,11 +120,11 @@ function publish(): void {
     status,
     thread,
     pendingConfirm,
-    confirmByVoice,
     openAtLogin,
     loginItemAvailable: app.isPackaged
   };
-  window?.webContents.send('harvey:state', state);
+  const contents = window?.webContents;
+  if (trustedDocument(contents)) contents.send('harvey:state', state);
 }
 
 /**
@@ -166,15 +168,13 @@ function brainNotice(message: string): void {
   push('error', message);
 }
 
-function answerConfirm(text: string): void {
-  const reply = parseConfirmReply(text);
-  if (reply === 'no' || (reply === 'yes' && confirmByVoice)) {
-    confirmResolver?.(reply === 'yes');
+function answerConfirm(id: string, text: string): void {
+  if (pendingConfirm?.id !== id) return;
+  if (isVoiceDecline(text)) {
+    approvals.answer(id, false);
     return;
   }
-  status = reply === 'yes'
-    ? 'This one needs a click on ' + (pendingConfirm?.command ? 'Allow' : 'Confirm') + '. Or say cancel.'
-    : 'Say yes or no, or use the buttons.';
+  status = 'Click a button in Harvey, or say cancel.';
   publish();
   if (speech.supported) speech.speak(status);
 }
@@ -189,7 +189,8 @@ function stopListening(): void {
 
 /** Stops any speech first, so tapping the mic while Harvey talks interrupts it. Works while busy, for a spoken "stop". */
 function startListening(): void {
-  if (!listener.supported) return;
+  if (!listener.supported || quitting || resetting) return;
+  const approvalId = pendingConfirm?.id;
   speech.stop();
   brain.prewarm();
   voice = 'starting';
@@ -208,7 +209,7 @@ function startListening(): void {
       voice = 'off';
       heard = '';
       if (error) voiceError(error);
-      else if (confirmResolver) answerConfirm(text);
+      else if (approvalId) answerConfirm(approvalId, text);
       else if (isStopCommand(text)) stop();
       else if (text) void handleSend(text, true);
       else {
@@ -219,38 +220,27 @@ function startListening(): void {
   });
 }
 
-/** Only through `askConfirm`, which queues requests, so no card is on screen when this runs. */
-function showConfirm(request: ConfirmRequest): Promise<boolean> {
-  // A tool still preparing its question, or queued behind another card, when Stop came must not ask afterwards.
-  if (!busy) return Promise.resolve(false);
+function showConfirm(request: Approval): void {
   // Words spoken before the question must not answer it.
   stopListening();
   pendingConfirm = request;
-  confirmByVoice = request.voiceApproval;
   status = 'Waiting for confirmation…';
   publish();
   if ((voiceTurn || speak) && speech.supported) {
     const listen = voiceTurn || conversation;
-    const allow = request.command ? 'Allow' : 'Confirm';
-    const hint = !listen ? '' : request.voiceApproval ? ' Say yes or no.' : ' Click ' + allow + ' to go ahead, or say cancel.';
-    const question = request.command ? 'Harvey needs permission to run a command.' : request.message;
-    speakThen(question + hint, () => {
-      if (listen && confirmResolver) startListening();
+    const hint = listen ? ' Click to approve, or say cancel.' : ' Click to approve.';
+    speakThen(spokenQuestion(request) + hint, () => {
+      if (listen && pendingConfirm?.id === request.id) startListening();
     });
   }
-  return new Promise(resolve => {
-    const timer = request.timeoutMs === undefined ? undefined : setTimeout(() => confirmResolver?.(false), request.timeoutMs);
-    confirmResolver = accepted => {
-      clearTimeout(timer);
-      pendingConfirm = null;
-      confirmResolver = undefined;
-      speech.stop();
-      stopListening();
-      status = accepted ? 'Confirmed.' : 'Cancelled.';
-      publish();
-      resolve(accepted);
-    };
-  });
+}
+
+function hideConfirm(accepted: boolean): void {
+  pendingConfirm = null;
+  speech.stop();
+  stopListening();
+  status = accepted ? 'Confirmed.' : 'Cancelled.';
+  publish();
 }
 
 function savedModelId(): string {
@@ -295,12 +285,11 @@ function selectedModel(): ModelChoice {
   return choice;
 }
 
-async function ensureSession(): Promise<HarveySession> {
-  const current = await ensureSdk();
+function ensureSession(current: HarveySdk): HarveySession {
   const choice = selectedModel();
   if (!session) {
     session = new HarveySession(current, choice.selection, {
-      confirm: askConfirm,
+      confirm: approvals.ask,
       onText: text => push('assistant', text),
       onStep: step => push('step', step),
       onToolStart: speakProgress
@@ -327,7 +316,7 @@ async function askOnDevice(prompt: string): Promise<LocalOutcome> {
 /** Spoken requests (mic or Siri) always get a spoken reply; typed ones follow the Speak toggle. */
 async function handleSend(text: string, spoken = false): Promise<void> {
   const prompt = text.trim();
-  if (!prompt) return;
+  if (!prompt || quitting || resetting) return;
   if (busy) {
     status = 'Harvey is already working. Press Stop or say “stop” first.';
     publish();
@@ -344,17 +333,19 @@ async function handleSend(text: string, spoken = false): Promise<void> {
     const quick = parseQuickCommand(prompt);
     if (quick) {
       const reply = await runQuickCommand(quick);
+      if (current !== turn) return;
       push('assistant', reply);
       brain.remember(prompt, reply);
     } else {
       const local = await askOnDevice(prompt);
+      if (current !== turn) return;
       if (local.kind === 'reply') {
         push('assistant', local.text);
       } else if (local.kind === 'escalate') {
         push('step', local.note ? 'Grok Build (' + local.note + ')' : 'Grok Build');
-        const active = await ensureSession();
+        const currentSdk = await ensureSdk();
         if (current !== turn) return;
-        await active.send(prompt);
+        await ensureSession(currentSdk).send(prompt);
       }
     }
     if (current !== turn) return;
@@ -381,8 +372,9 @@ async function handleSend(text: string, spoken = false): Promise<void> {
 
 /** Stop button, Option+Escape and a spoken "stop": ends the turn, a pending confirmation, speech, listening and the outline. */
 function stop(): void {
-  turn++;
-  void stopAll({ speech, listener, brain, session, browser, cancelConfirm: () => confirmResolver?.(false) }).catch(error => {
+  const stopped = ++turn;
+  void stopAll({ speech, listener, brain, session, browser, cancelConfirm: () => approvals.cancel() }).catch(error => {
+    if (turn !== stopped) return;
     status = 'Stop: ' + (error instanceof Error ? error.message : String(error));
     publish();
   });
@@ -394,13 +386,39 @@ function stop(): void {
   publish();
 }
 
+async function newChat(): Promise<void> {
+  if (resetting) return;
+  resetting = true;
+  turn++;
+  const previous = session;
+  session = undefined;
+  speech.stop();
+  stopListening();
+  brain.reset();
+  approvals.cancel();
+  thread = [];
+  busy = false;
+  status = 'Closing chat…';
+  publish();
+  try {
+    if (previous) await previous.newChat();
+    else await browser.close();
+    status = 'New chat.';
+  } catch (error) {
+    status = 'New chat: ' + (error instanceof Error ? error.message : String(error));
+  } finally {
+    resetting = false;
+    publish();
+  }
+}
+
 function showWindow(): void {
   if (!window) return;
   if (window.isMinimized()) window.restore();
   app.show();
   window.show();
   window.focus();
-  window.webContents.send('harvey:focus-input');
+  if (trustedDocument(window.webContents)) window.webContents.send('harvey:focus-input');
 }
 
 function toggleWindow(): void {
@@ -420,26 +438,12 @@ function showAndListen(): void {
 }
 
 function startSocket(): void {
-  mkdirSync(SUPPORT, { recursive: true });
-  if (existsSync(SOCKET_PATH)) {
-    try { unlinkSync(SOCKET_PATH); } catch { /* replace stale socket */ }
-  }
-  socketServer = createServer(socket => {
-    let body = '';
-    socket.setEncoding('utf8');
-    socket.on('data', chunk => { body += chunk; });
-    socket.on('end', () => {
-      const text = body.trim();
-      if (!text) return;
-      showWindow();
-      void handleSend(text, true);
-    });
-  });
-  socketServer.listen(SOCKET_PATH, () => {
-    chmodSync(SOCKET_PATH, 0o600);
-  });
-  socketServer.on('error', error => {
-    status = 'Socket error: ' + (error instanceof Error ? error.message : String(error));
+  socketServer = startSiri(SOCKET_PATH, text => {
+    if (busy || resetting || quitting) return;
+    showWindow();
+    void handleSend(text, true);
+  }, message => {
+    status = message;
     publish();
   });
 }
@@ -465,38 +469,26 @@ function createWindow(): void {
   });
   window.once('ready-to-show', () => window?.show());
   window.on('closed', () => { window = undefined; });
-  void window.loadFile(join(__dirname, '..', '..', 'ui', 'index.html'));
+  window.webContents.on('will-navigate', event => event.preventDefault());
+  window.webContents.on('will-frame-navigate', event => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  void window.loadURL(UI_URL);
 }
 
 function wireIpc(): void {
-  ipcMain.on('harvey:ready', () => {
-    void refreshAuthAndModels().catch(error => {
-      status = error instanceof Error ? error.message : String(error);
-      publish();
+  function on(channel: string, handler: (...args: unknown[]) => void): void {
+    ipcMain.on('harvey:' + channel, (event, ...args: unknown[]) => {
+      if (quitting || !trustedSender(window?.webContents, event) || args.length !== handler.length) return;
+      handler(...args);
     });
-    publish();
+  }
+  on('ready', publish);
+  on('send', text => {
+    if (typeof text === 'string') void handleSend(text);
   });
-  ipcMain.on('harvey:send', (_event, text: unknown) => {
-    if (typeof text !== 'string') return;
-    void handleSend(text);
-  });
-  ipcMain.on('harvey:stop', stop);
-  ipcMain.on('harvey:new-chat', () => {
-    speech.stop();
-    stopListening();
-    brain.reset();
-    terminal.newChat();
-    void (async () => {
-      await session?.newChat();
-      await browser.close();
-      session = undefined;
-      thread = [];
-      status = 'New chat.';
-      busy = false;
-      publish();
-    })();
-  });
-  ipcMain.on('harvey:sign-in', () => {
+  on('stop', stop);
+  on('new-chat', () => void newChat());
+  on('sign-in', () => {
     void (async () => {
       try {
         status = await signIn(await ensureSdk());
@@ -507,24 +499,32 @@ function wireIpc(): void {
       }
     })();
   });
-  ipcMain.on('harvey:set-model', (_event, id: unknown) => {
+  on('set-model', id => {
     if (typeof id !== 'string') return;
     if (!models.some(model => model.id === id)) return;
+    try {
+      writeFileSync(SETTINGS_PATH, JSON.stringify({ modelId: id }) + '\n');
+    } catch {
+      status = 'Cannot save the model. Check Harvey’s Application Support folder.';
+      publish();
+      return;
+    }
     modelId = id;
     session?.setModel(selectedModel().selection);
-    writeFileSync(SETTINGS_PATH, JSON.stringify({ modelId }) + '\n');
     publish();
   });
-  ipcMain.on('harvey:set-speak', (_event, enabled: unknown) => {
-    speak = enabled === true && speech.supported;
+  on('set-speak', enabled => {
+    if (typeof enabled !== 'boolean') return;
+    speak = enabled && speech.supported;
     if (!speak) speech.stop();
     publish();
   });
-  ipcMain.on('harvey:set-conversation', (_event, enabled: unknown) => {
-    conversation = enabled === true && listener.supported;
+  on('set-conversation', enabled => {
+    if (typeof enabled !== 'boolean') return;
+    conversation = enabled && listener.supported;
     publish();
   });
-  ipcMain.on('harvey:set-open-at-login', (_event, enabled: unknown) => {
+  on('set-open-at-login', enabled => {
     if (!app.isPackaged || typeof enabled !== 'boolean') return;
     app.setLoginItemSettings({ openAtLogin: enabled });
     const settings = app.getLoginItemSettings();
@@ -533,18 +533,10 @@ function wireIpc(): void {
     else if (openAtLogin !== enabled) status = 'Could not change Open at login. Use System Settings › General › Login Items.';
     publish();
   });
-  ipcMain.on('harvey:listen', toggleListening);
-  ipcMain.on('harvey:confirm', (_event, answer: unknown) => {
-    if (!confirmResolver) return;
-    if (answer === 'all') {
-      if (!pendingConfirm?.command) return;
-      terminal.allowAllInChat();
-      push('step', 'Commands allowed for the rest of this chat. Risky ones, and ones touching passwords or keys, still ask.');
-    }
-    confirmResolver(answer === true || answer === 'all');
-  });
-  ipcMain.on('harvey:hide', () => app.hide());
-  ipcMain.on('harvey:quit', () => app.quit());
+  on('listen', toggleListening);
+  on('confirm', (id, answer) => approvals.answer(id, answer));
+  on('hide', () => app.hide());
+  on('quit', () => app.quit());
 }
 
 app.whenReady().then(() => {
@@ -585,8 +577,7 @@ app.on('will-quit', event => {
   quitAll({
     speech, listener, brain, session, browser, terminal,
     socket: socketServer,
-    socketPath: SOCKET_PATH,
-    cancelConfirm: () => confirmResolver?.(false)
+    cancelConfirm: () => approvals.cancel()
   }).then(() => app.exit(0), (error: unknown) => {
     console.error(error);
     app.exit(1);

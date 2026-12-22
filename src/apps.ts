@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
-import type { ConfirmFn } from './browser';
-import { isSensitiveField, needsClickConfirmation, voiceMayApprove } from './gate';
+import { shareSnapshotText, stripUrlDetails, type ConfirmFn } from './browser';
+import { isSensitiveField, needsClickConfirmation, needsSubmitConfirmation } from './gate';
 
 /** Built from native/apps.swift by `npm run build`. */
 export const APPS_HELPER = join(__dirname, '..', 'harvey-apps');
@@ -34,6 +34,7 @@ interface Target {
   readonly path: readonly number[];
   readonly role: string;
   readonly label: string;
+  readonly defaultButton?: string;
 }
 
 /** Runs the helper with one JSON request and returns its stdout, also for error replies (exit status 1). */
@@ -68,17 +69,16 @@ function parseReply(stdout: string): Record<string, unknown> {
   return reply;
 }
 
-function parseElement(value: unknown): Omit<Target, 'app' | 'window'> & { value?: string; enabled: boolean } {
+function parseElement(value: unknown): Omit<Target, 'app' | 'window'> & { enabled: boolean } {
   const item = (value ?? {}) as Record<string, unknown>;
   const path = item.path;
   if (
     !Array.isArray(path) || !path.every(step => Number.isInteger(step) && step >= 0)
     || typeof item.role !== 'string' || typeof item.label !== 'string' || typeof item.enabled !== 'boolean'
-    || (item.value !== undefined && typeof item.value !== 'string')
   ) {
     throw new Error('The app control helper sent unexpected output. ' + REBUILD);
   }
-  return { path, role: item.role, label: item.label, value: item.value, enabled: item.enabled };
+  return { path, role: item.role, label: item.label, enabled: item.enabled };
 }
 
 /** Matches an app name case-insensitively against the allowlist. */
@@ -96,34 +96,37 @@ export class HarveyApps {
 
   constructor(private readonly confirm: ConfirmFn, private readonly run: RunHelper = helperRunner()) {}
 
-  async snapshot(app: string): Promise<AppSnapshot> {
+  async snapshot(app: string, includeText = false): Promise<AppSnapshot> {
     const name = allowedApp(app);
-    const reply = parseReply(await this.run(JSON.stringify({ command: 'snapshot', app: name })));
-    if (typeof reply.window !== 'string' || typeof reply.text !== 'string' || !Array.isArray(reply.elements)) {
+    const reply = parseReply(await this.run(JSON.stringify({ command: 'snapshot', app: name, includeText })));
+    if (typeof reply.window !== 'string' || typeof reply.text !== 'string' || !Array.isArray(reply.elements)
+      || (reply.defaultButton !== undefined && typeof reply.defaultButton !== 'string')) {
       throw new Error('The app control helper sent unexpected output. ' + REBUILD);
     }
-    const window = reply.window;
+    const { window, defaultButton } = reply;
     const parsed = reply.elements.map(parseElement);
     this.refs.clear();
     const elements = parsed.map((item, index) => {
       const ref = 'a' + (index + 1);
-      this.refs.set(ref, { app: name, window, path: item.path, role: item.role, label: item.label });
-      return { ref, role: item.role, label: item.label, value: item.value, enabled: item.enabled };
+      this.refs.set(ref, { app: name, window, path: item.path, role: item.role, label: item.label, defaultButton });
+      return { ref, role: item.role, label: stripUrlDetails(item.label), enabled: item.enabled };
     });
-    return { app: name, window, elements, text: reply.text };
+    const text = includeText ? await shareSnapshotText(this.confirm, place(name, window), reply.text) : '';
+    return { app: name, window: stripUrlDetails(window), elements, text };
   }
 
   async press(ref: string): Promise<string> {
     const target = this.target(ref);
-    const name = target.label || ref;
+    const name = stripUrlDetails(target.label) || ref;
     if (needsClickConfirmation(target.label)) {
       const ok = await this.confirm({
         message: 'Confirm pressing "' + target.label + '" in ' + target.app + '? This looks like a final action.',
-        voiceApproval: voiceMayApprove(target.label),
-        place: target.window && target.window !== target.app ? target.app + ' · ' + target.window : target.app,
+        voiceApproval: false,
+        place: place(target.app, target.window),
         context: target.role.replace(/^AX/, '') + ' “' + target.label + '”'
       });
-      if (!ok) return 'Press cancelled by user: ' + target.label;
+      if (!ok) return 'Press cancelled by user: ' + name;
+      if (this.refs.get(ref) !== target) return 'Press cancelled: app snapshot changed.';
     }
     parseReply(await this.run(JSON.stringify({ command: 'press', ...target })));
     return 'Pressed ' + name + ' in ' + target.app;
@@ -131,11 +134,22 @@ export class HarveyApps {
 
   async type(ref: string, text: string, submit = false): Promise<string> {
     const target = this.target(ref);
+    const name = stripUrlDetails(target.label) || ref;
     if (target.role === 'AXSecureTextField' || isSensitiveField({ label: target.label })) {
-      throw new Error('Refusing to type into a sensitive field (' + (target.label || ref) + ').');
+      throw new Error('Refusing to type into a sensitive field (' + name + ').');
+    }
+    if (submit && needsSubmitConfirmation([], target.defaultButton || target.label, /^search\b/i.test(target.label))) {
+      const ok = await this.confirm({
+        message: 'Submit "' + name + '" in ' + target.app + '?',
+        voiceApproval: false,
+        place: place(target.app, target.window),
+        context: target.defaultButton ? 'Default button: ' + target.defaultButton : 'Press Enter in “' + name + '”'
+      });
+      if (!ok) return 'Submit cancelled by user.';
+      if (this.refs.get(ref) !== target) return 'Submit cancelled: app snapshot changed.';
     }
     parseReply(await this.run(JSON.stringify({ command: 'type', ...target, text, submit })));
-    return (submit ? 'Typed and submitted into ' : 'Typed into ') + (target.label || ref) + ' in ' + target.app;
+    return (submit ? 'Typed and submitted into ' : 'Typed into ') + name + ' in ' + target.app;
   }
 
   /** Space plays or pauses; Escape closes a player. The helper refuses Space while a button or field has focus. */
@@ -153,15 +167,18 @@ export class HarveyApps {
   }
 }
 
+function place(app: string, window: string): string {
+  return window && window !== app ? app + ' · ' + stripUrlDetails(window) : app;
+}
+
 export function formatAppSnapshot(snapshot: AppSnapshot): string {
   const lines = ['App: ' + snapshot.app, 'Window: ' + snapshot.window, 'Elements:'];
   for (const el of snapshot.elements) {
     lines.push(
       '- [' + el.ref + '] ' + el.role.replace(/^AX/, '') + ' "' + el.label + '"'
-      + (el.value !== undefined ? ' value="' + el.value + '"' : '')
       + (el.enabled ? '' : ' disabled')
     );
   }
-  lines.push('Text: ' + snapshot.text);
+  if (snapshot.text) lines.push('Text: ' + snapshot.text);
   return lines.join('\n');
 }

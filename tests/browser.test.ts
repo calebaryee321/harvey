@@ -8,6 +8,7 @@ import type { Page } from 'playwright-core';
 import {
   HarveyBrowser,
   clickQuestion,
+  formatSnapshot,
   oneAtATime,
   summarizeTarget,
   type ConfirmRequest,
@@ -36,7 +37,7 @@ test('confirmations asked in parallel show one at a time and each gets its own a
 async function serveFixtures(): Promise<{ base: string; close: () => Promise<void> }> {
   const root = join(process.cwd(), 'tests', 'fixtures');
   const server: Server = createServer((req, res) => {
-    const name = (req.url ?? '/').replace(/^\//, '') || 'shop.html';
+    const name = (req.url ?? '/').split('?')[0].replace(/^\//, '') || 'shop.html';
     try {
       const body = readFileSync(join(root, name));
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -114,12 +115,11 @@ test('Place your order waits for confirmation, needs a click, and skips when dec
     assert.match(prompts[0].message, /Place your order/i);
     assert.equal(prompts[0].voiceApproval, false);
 
-    const after = await browser.snapshot();
-    assert.match(after.text, /idle/);
+    assert.equal(await pageOf(browser).textContent('#status'), 'idle');
   });
 });
 
-test('Send message confirmation may be approved by voice', async () => {
+test('Send message confirmation requires a click', async () => {
   const prompts: ConfirmRequest[] = [];
   await withBrowser(async request => { prompts.push(request); return true; }, async (browser, base) => {
     await browser.open(base + 'shop.html');
@@ -128,8 +128,8 @@ test('Send message confirmation may be approved by voice', async () => {
     assert.ok(send);
     assert.match(await browser.click(send!.ref), /Clicked Send message/i);
     assert.equal(prompts.length, 1);
-    assert.equal(prompts[0].voiceApproval, true);
-    assert.match((await browser.snapshot()).text, /sent/);
+    assert.equal(prompts[0].voiceApproval, false);
+    assert.equal(await pageOf(browser).textContent('#status'), 'sent');
   });
 });
 
@@ -161,6 +161,115 @@ test('typing into card or password fields is refused', async () => {
 });
 
 const pageOf = (browser: HarveyBrowser): Page => browser['page']!;
+
+test('routine snapshots, open and click results omit URL parameters, field values and page text', async () => {
+  const prompts: ConfirmRequest[] = [];
+  await withBrowser(async request => { prompts.push(request); return prompts.length === 2; }, async (browser, base) => {
+    const url = base + 'shop.html';
+    assert.equal(await browser.open(url + '?draft=private#secret'), 'Opened ' + url);
+    await pageOf(browser).setContent(`
+      <p>Message contents</p>
+      <input type="hidden" name="hiddenName" value="hiddenValue">
+      <label>Subject<input value="draftValue"></label>
+      <input aria-label="Password" type="password" value="passwordValue">
+      <textarea>textareaValue</textarea><select><option>optionValue</option></select>
+      <div contenteditable="true"><a href="#">editorValue</a></div>
+      <button hidden>hiddenButton</button><span aria-hidden="true">hiddenSpan</span>
+      <a href="#">https://example.org/path?private#secret</a>
+      <p>${'x'.repeat(5000)}</p>`);
+    const snap = await browser.snapshot();
+    const privateValues = /hidden|Value|private|secret/i;
+    assert.equal(snap.url, url);
+    assert.equal(snap.text, '');
+    assert.doesNotMatch(JSON.stringify(snap), privateValues);
+    assert.doesNotMatch(formatSnapshot(snap), /Message contents/);
+    assert.equal(prompts.length, 0);
+    const subject = snap.elements.find(el => el.name === 'Subject')!;
+    assert.equal(await browser.click(subject.ref), 'Clicked Subject');
+    const denied = await browser.snapshot(true);
+    assert.equal(denied.text, '');
+    const allowed = await browser.snapshot(true);
+    assert.equal(allowed.text, prompts[1].sharePreview);
+    assert.ok(allowed.text.startsWith('Message contents') && allowed.text.length <= 4000);
+    assert.ok(formatSnapshot(allowed).endsWith(allowed.text));
+    assert.equal(prompts.length, 2);
+    for (const prompt of prompts) {
+      assert.equal(prompt.voiceApproval, false);
+      assert.equal(prompt.timeoutMs, 120_000);
+      assert.match(prompt.message, /Grok Build/);
+      assert.doesNotMatch(JSON.stringify(prompt), privateValues);
+    }
+  });
+});
+
+test('Enter and implicit submit buttons require clicks except for ordinary search', async () => {
+  const prompts: ConfirmRequest[] = [];
+  await withBrowser(async request => { prompts.push(request); return false; }, async (browser, base) => {
+    await browser.open(base);
+    const page = pageOf(browser);
+    await page.setContent(`
+      <form onsubmit="return false"><input type="search" name="q"><button>Search</button></form>
+      <form id="compose" onsubmit="return false"><input name="to" value="old@example.com"><button>Continue</button></form>
+      <input type="submit" form="compose" value="Send">
+      <button aria-label="Next">Delete</button>`);
+    const snap = await browser.snapshot();
+    const ref = (name: string) => snap.elements.find(el => el.name === name)!.ref;
+    assert.match(await browser.type(ref('q'), 'weather', true), /submitted/);
+    assert.match(await browser.click(ref('Search')), /Clicked/);
+    assert.equal(prompts.length, 0);
+    assert.match(await browser.type(ref('to'), 'new@example.com', true), /cancelled/);
+    assert.match(prompts[0].message, /new@example\.com/);
+    assert.equal(await page.inputValue('[name=to]'), 'old@example.com');
+    for (const button of ['Continue', 'Send', 'Next']) assert.match(await browser.click(ref(button)), /cancelled/);
+    assert.equal(prompts.length, 4);
+    assert.ok(prompts.every(prompt => prompt.voiceApproval === false));
+  });
+});
+
+test('approval is cancelled for changed recipients, replaced nodes, changed labels or navigation', async () => {
+  const mutations = [
+    () => { document.querySelector<HTMLInputElement>('[name=cc]')!.value = 'changed@example.org'; },
+    () => { document.querySelector('[email]')!.setAttribute('email', 'other@example.org'); },
+    () => { const button = document.querySelector('#send')!; button.replaceWith(button.cloneNode(true)); },
+    () => { document.querySelector('#send')!.setAttribute('aria-label', 'Delete'); },
+    () => { history.pushState({}, '', '?other'); }
+  ];
+  await withBrowser(async (_request, browser) => {
+    await pageOf(browser).evaluate(mutations.shift()!);
+    return true;
+  }, async (browser, base) => {
+    while (mutations.length) {
+      await browser.open(base + 'compose.html');
+      const send = (await browser.snapshot()).elements.find(el => el.name.startsWith('Send'))!;
+      assert.match(await browser.click(send.ref), /cancelled/);
+      assert.equal(await pageOf(browser).textContent('#status'), 'idle');
+    }
+  });
+});
+
+test('a changed recipient cancels a standalone Send or Enter, including changes triggered by typing', async () => {
+  const prompts: ConfirmRequest[] = [];
+  await withBrowser(async (request, browser) => {
+    prompts.push(request);
+    if (prompts.length === 1) await pageOf(browser).fill('[name=to]', 'other@example.org');
+    return true;
+  }, async (browser, base) => {
+    await browser.open(base);
+    const page = pageOf(browser);
+    await page.setContent(`
+      <input name="to" value="first@example.org">
+      <input name="message" oninput="document.querySelector('[name=to]').value='third@example.org'"
+        onkeydown="if (event.key === 'Enter') document.title='submitted'">
+      <button onclick="document.title='sent'">Send</button>`);
+    const snap = await browser.snapshot();
+    const ref = (name: string) => snap.elements.find(el => el.name === name)!.ref;
+    assert.match(await browser.click(ref('Send')), /cancelled/);
+    assert.match(prompts[0].message, /first@example\.org/);
+    assert.match(await browser.type(ref('message'), 'Hello', true), /cancelled/);
+    assert.match(prompts[1].message, /other@example\.org/);
+    assert.equal(await page.title(), '');
+  });
+});
 
 /** Width and height from a PNG data URL's header. */
 function pngSize(dataUrl: string): { width: number; height: number } {
@@ -251,8 +360,8 @@ test('a final click is outlined in view and pictured, the card names the recipie
     assert.equal(prompts.length, 1);
     const [request] = prompts;
     assert.equal(request.message, 'Send this email to abcdxx@example.com and boss@example.com?');
-    assert.equal(request.voiceApproval, true);
-    assert.equal(request.place, '127.0.0.1 · Running late - Harvey Mail Fixture');
+    assert.equal(request.voiceApproval, false);
+    assert.equal(request.place, new URL(base).host + ' · Running late - Harvey Mail Fixture');
     assert.match(request.context ?? '', /^New Message · To · abcdxx@example\.com · .*Hi, I'll be 10 minutes late\./);
     const size = pngSize(request.image ?? '');
     assert.ok(size.width > 40 && size.width <= 480 && size.height > 32 && size.height <= 200, JSON.stringify(size));
@@ -264,7 +373,7 @@ test('a final click is outlined in view and pictured, the card names the recipie
       shadow: el.style.boxShadow
     }));
     assert.deepEqual(after, { marked: false, outline: '', shadow: 'rgb(0, 0, 0) 0px 1px 2px' });
-    assert.match((await browser.snapshot()).text, /sent/);
+    assert.equal(await pageOf(browser).textContent('#status'), 'sent');
   });
 });
 
@@ -294,7 +403,7 @@ test('a sensitive form submit shows the form but none of its values', async () =
     const email = (await browser.snapshot()).elements.find(el => el.type === 'email');
     assert.match(await browser.type(email!.ref, 'me@example.com', true), /cancelled/i);
     const [request] = prompts;
-    assert.equal(request.place, '127.0.0.1 · Harvey Form Fixture');
+    assert.equal(request.place, new URL(base).host + ' · Harvey Form Fixture');
     assert.match(request.context ?? '', /Card.*Password.*Submit payment/);
     assert.doesNotMatch(JSON.stringify({ ...request, image: undefined }), /4111|hunter2|"123"|me@example/);
     assert.ok(pngSize(request.image ?? '').width > 0);

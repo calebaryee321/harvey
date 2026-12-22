@@ -42,5 +42,7 @@ nc -U "$SOCKET"
 ## Notes
 
 - Harvey must already be running; the shortcut does not launch the app.
+- The shortcut sends a new request only when Harvey is idle. It cannot answer a confirmation. Click in Harvey to approve, or use Harvey’s own mic to cancel.
+- Send one UTF-8 request of at most 16 KiB and close the connection within 5 seconds. Harvey discards incomplete or oversized requests.
 - The socket is recreated each time Harvey starts and removed on quit.
 - Do not use a `harvey://` URL scheme for Siri — web pages could trigger that. The socket stays local to your user account.

@@ -9,10 +9,9 @@ const confirmEl = document.getElementById('confirm');
 const confirmHeading = document.getElementById('confirm-heading');
 const confirmText = document.getElementById('confirm-text');
 const confirmCommand = document.getElementById('confirm-command');
+const confirmPreview = document.getElementById('confirm-preview');
 const confirmWarning = document.getElementById('confirm-warning');
-const confirmYes = document.getElementById('confirm-yes');
-const confirmNo = document.getElementById('confirm-no');
-const confirmAll = document.getElementById('confirm-all');
+const confirmActions = document.getElementById('confirm-actions');
 const confirmImage = document.getElementById('confirm-image');
 const confirmPlace = document.getElementById('confirm-place');
 const confirmContext = document.getElementById('confirm-context');
@@ -284,22 +283,43 @@ function setDetail(el, text) {
   el.hidden = !text;
 }
 
+/** Bind clicks to the displayed card, even if another request arrives between mouse down and up. */
+function decisionButton(id, label, answer) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = answer ? 'confirm-yes' : 'confirm-no';
+  button.textContent = label;
+  button.addEventListener('click', event => {
+    if (!event.isTrusted || event.detail > 1) return;
+    for (const action of confirmActions.children) action.disabled = true;
+    harvey.confirm(id, answer);
+  });
+  return button;
+}
+
 /** The image is a PNG data URL made by the main process; the CSP allows no other image source. */
 function renderConfirm(request) {
-  const { message = '', place = '', context = '', image = '', command } = request || {};
+  const { id, message = '', place = '', context = '', image = '', command, sharePreview } = request || {};
+  const sharing = sharePreview !== undefined;
   confirmEl.hidden = !request;
-  setText(confirmHeading, command ? 'Harvey wants to run a terminal command' : 'Confirm');
-  setText(confirmText, message);
+  setText(confirmHeading, sharing ? 'Share this output with Grok Build?' : command ? 'Run this terminal command?' : 'Confirm');
+  setText(confirmText, sharing ? 'Review the text below before sharing.' : message);
   setDetail(confirmCommand, command ? command.text : '');
-  // Risky and credential commands ask even after "Allow all", so they don't offer it.
+  setText(confirmPreview, sharePreview ?? '');
+  confirmPreview.hidden = !sharing;
+  confirmEl.scrollTop = confirmCommand.scrollTop = confirmPreview.scrollTop = 0;
   const warning = !command ? ''
     : command.risky ? 'This command can change or delete things on your Mac.'
-    : command.credentials ? 'This command may read passwords or keys, so Harvey always asks.'
+    : command.credentials ? 'This command may read passwords or keys.'
     : '';
   setDetail(confirmWarning, warning);
-  confirmAll.hidden = !command || !!warning;
-  setText(confirmYes, command ? 'Allow' : 'Confirm');
-  setText(confirmNo, command ? 'Deny' : 'Cancel');
+  confirmActions.replaceChildren();
+  if (id) {
+    confirmActions.append(
+      decisionButton(id, sharing ? 'Share' : command ? 'Allow' : 'Confirm', true),
+      decisionButton(id, sharing ? 'Decline' : command ? 'Deny' : 'Cancel', false)
+    );
+  }
   setDetail(confirmPlace, place);
   setDetail(confirmContext, context);
   const src = image.startsWith('data:image/png;base64,') ? image : '';
@@ -337,6 +357,7 @@ function setMenu(open) {
 function applyState(state) {
   const wasListening = listening;
   const wasBusy = busy;
+  const previousApproval = latest?.pendingConfirm?.id;
   // Measured before anything changes: the confirmation card and its hint shrink the stack too.
   const atBottom = stackEl.scrollHeight - stackEl.scrollTop - stackEl.clientHeight < 24;
   latest = state;
@@ -345,11 +366,9 @@ function applyState(state) {
   // Cues that invite speech wait until the helper reports real sound.
   const hearing = state.voice === 'listening';
   render();
-  renderConfirm(state.pendingConfirm);
+  if (state.pendingConfirm?.id !== previousApproval) renderConfirm(state.pendingConfirm);
   confirmHint.hidden = !(hearing && state.pendingConfirm);
-  setText(confirmHint, state.confirmByVoice
-    ? 'Listening… say yes or no.'
-    : 'Listening… say cancel, or click ' + (state.pendingConfirm && state.pendingConfirm.command ? 'Allow' : 'Confirm') + '.');
+  setText(confirmHint, 'Listening… say cancel, or click a button.');
   // Stop and failures end the turn with an error item, which is what marks a card as failed.
   const last = (state.thread || []).at(-1);
   const ended = wasBusy && !busy && last ? (last.kind === 'error' ? 'failed' : 'done') : '';
@@ -431,9 +450,6 @@ micEl.addEventListener('click', () => harvey.listen());
 document.getElementById('quit').addEventListener('click', () => harvey.quit());
 // The image takes its height only once decoded, after applyState kept the stack at the bottom.
 confirmImage.addEventListener('load', () => { stackEl.scrollTop = stackEl.scrollHeight; });
-confirmYes.addEventListener('click', () => harvey.confirm(true));
-confirmNo.addEventListener('click', () => harvey.confirm(false));
-confirmAll.addEventListener('click', () => harvey.confirm('all'));
 
 window.addEventListener('harvey-focus-input', () => {
   inputEl.focus();

@@ -15,7 +15,7 @@ import {
   addResult,
   heardText,
   isStopCommand,
-  parseConfirmReply,
+  isVoiceDecline,
   pauseAllowance,
   type ListenEvents
 } from '../src/listen';
@@ -221,18 +221,15 @@ test('stop cancels without a result, and its timers never fire', async t => {
   assert.deepEqual(ended, []);
 });
 
-test('only exact short answers count as yes', () => {
-  for (const text of ['Yes.', 'yes please', 'Yeah!', 'Confirm.', 'Do it.', 'Go ahead']) {
-    assert.equal(parseConfirmReply(text), 'yes', text);
-  }
-  for (const text of ['', 'Yes, place the order and also buy socks.', 'I said yes to her', 'okay', 'sure', 'what?']) {
-    assert.equal(parseConfirmReply(text), null, text);
+test('spoken approval and unrelated speech leave the card unanswered', () => {
+  for (const text of ['Yes.', 'yes please', 'Yeah!', 'Confirm.', 'Do it.', 'Go ahead', 'Share', 'Allow', '', 'okay', 'what?']) {
+    assert.equal(isVoiceDecline(text), false, text);
   }
 });
 
 test('no, cancel and stop count as no', () => {
-  for (const text of ['No.', 'Nope', 'Cancel.', 'cancel it', 'Stop!', 'Don’t.', 'Do not do that', 'Never mind']) {
-    assert.equal(parseConfirmReply(text), 'no', text);
+  for (const text of ['No.', 'Nope', 'Cancel.', 'cancel it', 'Stop!', 'Don’t.', 'Do not do that', 'Never mind', 'Decline', 'Deny']) {
+    assert.equal(isVoiceDecline(text), true, text);
   }
 });
 

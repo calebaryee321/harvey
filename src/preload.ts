@@ -11,8 +11,7 @@ export interface HarveyApi {
   setConversation(enabled: boolean): void;
   setOpenAtLogin(enabled: boolean): void;
   listen(): void;
-  /** 'all': allow this command and later ones in this chat. */
-  confirm(answer: boolean | 'all'): void;
+  confirm(id: string, answer: boolean): void;
   hide(): void;
   quit(): void;
   onState(handler: (state: unknown) => void): () => void;
@@ -29,7 +28,7 @@ const api: HarveyApi = {
   setConversation: enabled => ipcRenderer.send('harvey:set-conversation', enabled),
   setOpenAtLogin: enabled => ipcRenderer.send('harvey:set-open-at-login', enabled),
   listen: () => ipcRenderer.send('harvey:listen'),
-  confirm: answer => ipcRenderer.send('harvey:confirm', answer),
+  confirm: (id, answer) => ipcRenderer.send('harvey:confirm', id, answer),
   hide: () => ipcRenderer.send('harvey:hide'),
   quit: () => ipcRenderer.send('harvey:quit'),
   onState: handler => {

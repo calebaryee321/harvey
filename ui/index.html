@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Harvey</title>
   <link rel="stylesheet" href="style.css">
@@ -17,20 +17,17 @@
     </article>
   </div>
 
-  <section id="confirm" class="confirm glass" aria-live="assertive" hidden>
-    <p class="confirm-title"><span class="card-icon" aria-hidden="true"></span><span id="confirm-heading">Confirm</span></p>
+  <section id="confirm" class="confirm glass" aria-labelledby="confirm-heading" hidden>
+    <p class="confirm-title" aria-live="assertive"><span class="card-icon" aria-hidden="true"></span><span id="confirm-heading">Confirm</span></p>
     <p id="confirm-text" class="confirm-text"></p>
     <pre id="confirm-command" class="confirm-command" hidden></pre>
+    <pre id="confirm-preview" class="confirm-command" aria-label="Output to share with Grok Build" tabindex="0" hidden></pre>
     <p id="confirm-warning" class="confirm-warning" hidden></p>
     <img id="confirm-image" class="confirm-image" alt="The element Harvey will act on, outlined" hidden>
     <p id="confirm-place" class="confirm-detail confirm-place" hidden></p>
     <p id="confirm-context" class="confirm-detail confirm-context" hidden></p>
     <p id="confirm-hint" class="confirm-hint" hidden></p>
-    <div class="confirm-actions">
-      <button type="button" id="confirm-yes">Confirm</button>
-      <button type="button" id="confirm-no">Cancel</button>
-    </div>
-    <button type="button" id="confirm-all" class="confirm-all" hidden>Allow all commands in this chat</button>
+    <div id="confirm-actions" class="confirm-actions"></div>
   </section>
 
   <form id="composer" class="composer glass">

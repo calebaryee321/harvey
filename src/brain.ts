@@ -240,7 +240,9 @@ export class LocalBrain {
   /** Tool errors go back to the model as text; a thrown error would abort its whole reply. */
   private async runTool(pending: Pending, event: ToolEvent): Promise<void> {
     let text: string;
-    if (!isLocalTool(event.name)) {
+    if (this.pending !== pending) {
+      text = 'Error: this request was cancelled.';
+    } else if (!isLocalTool(event.name)) {
       text = 'Error: ' + event.name + ' is not available here. Call hand_off instead.';
     } else {
       const args = event.name === 'browser_open' && typeof event.args.url === 'string'

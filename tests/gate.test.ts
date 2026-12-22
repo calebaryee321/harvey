@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isFinalAction,
-  isReadOnlyCommand,
   isRiskyCommand,
   isSensitiveField,
   needsClickConfirmation,
   needsSubmitConfirmation,
+  terminalDiagnostic,
   voiceMayApprove
 } from '../src/gate';
 
@@ -54,9 +54,13 @@ test('donations and free trials that turn into subscriptions are final; the Dona
   assert.equal(isFinalAction('Donations'), false);
 });
 
-test('voice may approve send, delete, remove, unsubscribe and trash', () => {
-  for (const label of ['Send message', 'Delete draft', 'Remove item permanently', 'Unsubscribe', 'Move to Trash', 'Empty Trash']) {
-    assert.equal(voiceMayApprove(label), true, label);
+test('send, purchase and destructive actions always require a click, even alongside navigation', () => {
+  for (const label of [
+    'Send message', 'Delete draft', 'Remove item permanently', 'Unsubscribe', 'Move to Trash', 'Empty Trash',
+    'View cart and buy now', 'Proceed to checkout and pay', 'Add to cart and subscribe', 'Erase', 'Discard', 'Post', 'Renew'
+  ]) {
+    assert.equal(needsClickConfirmation(label), true, label);
+    assert.equal(voiceMayApprove(label), false, label);
   }
 });
 
@@ -152,10 +156,25 @@ test('commands that change or delete things are risky', () => {
   }
 });
 
-test('read-only commands Harvey ran in real chats run without asking', () => {
+test('only exact storage and battery checks select fixed executable arguments', () => {
+  assert.deepEqual(terminalDiagnostic('df -h /'), { file: '/bin/df', args: ['-h', '/'] });
+  assert.deepEqual(terminalDiagnostic('pmset -g batt'), { file: '/usr/bin/pmset', args: ['-g', 'batt'] });
   for (const command of [
-    'df -h /',
-    'pmset -g batt',
+    'df -h',
+    '/bin/df -h /',
+    'df -h / ',
+    'df -h /\n',
+    'df -h / /System/Volumes/Data',
+    ' df -h /',
+    'df  -h /',
+    'df -h / | cat',
+    'df -h /; pmset -g batt',
+    'pmset -g batt 2>/dev/null',
+    'pmset -g batt\nls',
+    'pmset -g',
+    'PMSET -g batt',
+    'cat notes.txt',
+    'echo hello',
     'top -l 1 | head -n 10',
     'du -sh ~/* 2>/dev/null | sort -h | tail -5',
     'ls /Applications /System/Applications ~/Applications 2>/dev/null | grep -i -E \'codex|openai\'; echo \'---\'; ls -d ~/*personal-agent* ~/Documents/*personal-agent* 2>/dev/null; echo \'---\'; mdfind -name \'personal-agent\' 2>/dev/null | head -30',
@@ -167,7 +186,7 @@ test('read-only commands Harvey ran in real chats run without asking', () => {
     'rg -a -o "codex://[A-Za-z0-9_./?=&%{}:-]{0,60}" "/Applications/ChatGPT.app/Contents/Resources/app.asar" | sort | uniq | head -50',
     'diskutil info / 2>&1'
   ]) {
-    assert.equal(isReadOnlyCommand(command), true, command);
+    assert.equal(terminalDiagnostic(command), undefined, command);
   }
 });
 
@@ -222,12 +241,16 @@ test('anything that could write, run another program or read credentials still a
     'ls ~/Library/Keychains',
     'grep -r token .'
   ]) {
-    assert.equal(isReadOnlyCommand(command), false, command);
+    assert.equal(terminalDiagnostic(command), undefined, command);
   }
 });
 
-test('form submit confirmation follows sensitive fields', () => {
-  assert.equal(needsSubmitConfirmation([{ type: 'text', name: 'email' }]), false);
+test('only clearly navigational submits skip confirmation and never for sensitive fields or final actions', () => {
+  assert.equal(needsSubmitConfirmation([{ type: 'text', name: 'email' }]), true);
+  assert.equal(needsSubmitConfirmation([], 'Search'), false);
+  assert.equal(needsSubmitConfirmation([], 'Add to Cart'), false);
+  assert.equal(needsSubmitConfirmation([], 'Send', true), true);
+  assert.equal(needsSubmitConfirmation([{ type: 'password' }], 'Search', true), true);
   assert.equal(needsSubmitConfirmation([
     { type: 'text', name: 'email' },
     { type: 'password', name: 'password' }

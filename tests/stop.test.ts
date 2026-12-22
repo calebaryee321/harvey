@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChildProcess, spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter, once } from 'node:events';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -83,7 +84,8 @@ async function quittingHarvey(sessionStop: () => Promise<void> = async () => und
   const harvey = await busyHarvey();
   const dir = mkdtempSync(join(tmpdir(), 'harvey-quit-'));
   const socketPath = join(dir, 'harvey.sock');
-  writeFileSync(socketPath, '');
+  const server = createServer().listen(socketPath);
+  await once(server, 'listening');
   const ended = new Set<string>();
   const session = { stop: sessionStop, dispose: async () => { ended.add('agent'); } };
   const parts = {
@@ -92,8 +94,7 @@ async function quittingHarvey(sessionStop: () => Promise<void> = async () => und
     brain: { cancel: () => undefined, stop: () => { ended.add('helper'); } },
     browser: { clearTarget: async () => undefined, close: async () => { ended.add('chrome'); } },
     terminal: { stop: () => { ended.add('command'); } },
-    socket: { close: () => { ended.add('socket server'); } },
-    socketPath
+    socket: { close: () => { server.close(); ended.add('socket server'); } }
   };
   return { harvey, parts, ended, socketPath, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }

@@ -23,6 +23,14 @@ import { LocalSpeech, spokenReply } from './speech';
 import { quitAll, stopAll } from './stop';
 import { HarveyTerminal } from './terminal';
 
+// When the Terminal that ran `npm start` closes, stdout/stderr point at a dead terminal and any
+// console write (including Node warnings) fails with EIO or EPIPE. Drop those instead of crashing.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EIO' && error.code !== 'EPIPE') throw error;
+  });
+}
+
 interface ThreadItem {
   readonly kind: 'user' | 'assistant' | 'step' | 'output' | 'error';
   readonly text: string;
